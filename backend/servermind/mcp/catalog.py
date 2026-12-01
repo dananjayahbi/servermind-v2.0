@@ -16,7 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-CATALOG_VERSION = "2.4.0"
+CATALOG_VERSION = "2.5.0"
 
 # ---------------------------------------------------------------------------
 # Scopes
@@ -50,6 +50,8 @@ SCOPE_DESCRIPTIONS: dict[str, str] = {
     "federation:mutate": "Call mutating tools on operator-approved peer gateways",
     "workflows:run": "List and run published automation workflows on a published target",
     "observability:read": "Read traces and correlate activity by correlation id",
+    "deploy:read": "Inspect deployment targets, releases, and run timelines",
+    "deploy:execute": "Start and roll back deployments on operator-enabled targets",
 }
 
 DEFAULT_SCOPES = [
@@ -130,6 +132,7 @@ PROFILES: dict[str, Profile] = {
             "leases:analytics",
             "workflows:run",
             "observability:read",
+            "deploy:read",
         ),
         guidance=(
             "Claim a server before acting on it. Prefer dry_run for unfamiliar or destructive "
@@ -152,6 +155,8 @@ PROFILES: dict[str, Profile] = {
             "diagnostics:read",
             "federation:call",
             "workflows:run",
+            "deploy:read",
+            "deploy:execute",
         ),
         guidance=(
             "You exist to ship and verify releases. Always dry_run a deployment plan first, "
@@ -883,6 +888,77 @@ _spec(
     ("logs:read",),
     "observability",
     output=_out({"lines": {"type": "array"}, "count": {"type": "integer"}}),
+)
+
+# Deployments ----------------------------------------------------------------
+_spec(
+    "list_deploy_targets",
+    "List deployment targets the operator has enabled for agent deployment.",
+    ("deploy:read",),
+    "deploy",
+    output=_out({"targets": {"type": "array"}}),
+)
+_spec(
+    "preview_deployment",
+    "Validate a target and release and return the planned phases without executing.",
+    ("deploy:read",),
+    "deploy",
+    dry_run=True,
+    output=_out(
+        {
+            "phases": {"type": "array"},
+            "diff": {"type": "object"},
+            "migration_plan": {"type": "object"},
+            "ready": {"type": "boolean"},
+            "blockers": {"type": "array"},
+        }
+    ),
+)
+_spec(
+    "start_deployment",
+    "Start a deployment on an operator-enabled target; requires a deploy-capable lease.",
+    ("deploy:execute",),
+    "deploy",
+    mutating=True,
+    dry_run=True,
+    output=_out(
+        {
+            "run": {"type": "object"},
+            "correlation_id": {"type": "string"},
+            "status": {"type": "string"},
+            "phase": {"type": "string"},
+        }
+    ),
+)
+_spec(
+    "get_deployment",
+    "Read a deployment run's phase timeline, health results, and failure reason.",
+    ("deploy:read",),
+    "deploy",
+    output=_out(
+        {
+            "run": {"type": "object"},
+            "steps": {"type": "array"},
+            "health": {"type": "object"},
+        }
+    ),
+)
+_spec(
+    "list_releases",
+    "List retained, hash-addressed releases for a deployment target.",
+    ("deploy:read",),
+    "deploy",
+    output=_out({"releases": {"type": "array"}}),
+)
+_spec(
+    "rollback_deployment",
+    "Roll a target back to a retained release after the same lease and grant checks.",
+    ("deploy:execute",),
+    "deploy",
+    mutating=True,
+    output=_out(
+        {"run": {"type": "object"}, "status": {"type": "string"}, "release_id": {"type": "string"}}
+    ),
 )
 
 # Federation -----------------------------------------------------------------

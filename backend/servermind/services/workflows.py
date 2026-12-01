@@ -58,6 +58,15 @@ NODE_TYPES = {
     "wait",
     "artifact",
     "compensation",
+    "deploy_release",
+    "package_artifact",
+    "verify_checksum",
+    "stage_release",
+    "service_reload",
+    "health_check",
+    "switch_current",
+    "rollback_release",
+    "prune_releases",
 }
 
 TRIGGER_KINDS = {"webhook", "cron", "git", "file", "mcp", "cli"}

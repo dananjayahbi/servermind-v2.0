@@ -104,4 +104,5 @@ EVENT = {
     "RESERVATION": "lease.reservation",
     "POOL": "server.pool",
     "BUNDLE": "lease.bundle",
+    "DEPLOYMENT": "deployment.changed",
 }

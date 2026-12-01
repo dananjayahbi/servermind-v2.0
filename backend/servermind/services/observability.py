@@ -214,17 +214,17 @@ class ObservabilityService:
         with self._pending_lock:
             batch = self._pending
             self._pending = []
-        while True:
-            try:
-                item = self._span_queue.get_nowait()
-            except queue.Empty:
-                break
-            if item is None:
-                continue
-            batch.append(item)
-            if len(batch) >= 200:
-                self._flush_spans(batch)
-                batch = []
+            while True:
+                try:
+                    item = self._span_queue.get_nowait()
+                except queue.Empty:
+                    break
+                if item is None:
+                    continue
+                batch.append(item)
+        while len(batch) >= 200:
+            self._flush_spans(batch[:200])
+            batch = batch[200:]
         if batch:
             self._flush_spans(batch)
 

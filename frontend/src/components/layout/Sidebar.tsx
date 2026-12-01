@@ -17,6 +17,7 @@ import {
   RadioTower,
   Radar,
   Repeat,
+  Rocket,
   Server,
   Settings,
   ShieldAlert,
@@ -49,6 +50,7 @@ const groups = [
     items: [
       { href: "/terminal", label: "Terminal", icon: TerminalSquare },
       { href: "/workflows", label: "Workflows", icon: GitBranch },
+      { href: "/deployments", label: "Deployments", icon: Rocket },
       { href: "/workflows/automation", label: "Automation", icon: Repeat },
       { href: "/analytics", label: "Analytics", icon: Activity },
       { href: "/observability", label: "Observability", icon: Radar },

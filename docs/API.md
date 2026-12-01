@@ -281,6 +281,47 @@ Environment guards apply to agent mutations on `prod` by default. Discovery alwa
 | GET | `/observability/export/otlp` | OTLP JSON traces |
 | GET | `/observability/forecast` | Linear capacity forecasts |
 
+## Deployments
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/deployments/overview` | Targets, releases, 24h outcome, drift, freeze |
+| GET | `/deployments/presets` | Stack presets for Next.js, FastAPI, Django, Laravel, Node, static |
+| GET/POST | `/deployments/targets` | List or create deployment targets |
+| GET/PUT/DELETE | `/deployments/targets/{id}` | Inspect, update, or archive a target |
+| POST | `/deployments/targets/{id}/test` | Preflight and connectivity checks |
+| POST | `/deployments/targets/{id}/freeze` | Freeze or unfreeze a target or channel |
+| POST | `/deployments/targets/{id}/pin` | Pin or unpin a release |
+| GET | `/deployments/targets/{id}/drift` | Compare declared and observed layout |
+| POST | `/deployments/targets/{id}/rollback` | Restore a retained release |
+| POST | `/deployments/targets/{id}/prune` | Apply retention and remove old releases |
+| POST | `/deployments/targets/{id}/rotate-secrets` | Coordinated env update and reload |
+| GET/POST | `/deployments/targets/{id}/channels` | Tenant or staged release channels |
+| PUT/DELETE | `/deployments/targets/{id}/channels/{channel_id}` | Update or remove a channel |
+| GET/POST | `/deployments/releases` | List or build immutable releases |
+| GET | `/deployments/releases/{id}` | Manifest, provenance, migrations, notes |
+| POST | `/deployments/releases/{id}/verify` | Recompute checksum and signature |
+| GET | `/deployments/releases/diff?left=&right=` | Files, migrations, dependencies, env keys |
+| GET | `/deployments/releases/{id}/migration-plan` | Unsafe expand-and-contract detection |
+| POST | `/deployments/releases/{id}/promote` | Deploy the same artifact elsewhere |
+| GET/POST | `/deployments/runs` | List or start deployment runs |
+| GET | `/deployments/runs/{id}` | Phase timeline, health, steps |
+| POST | `/deployments/runs/{id}/cancel` | Cancel before the switch |
+| POST | `/deployments/preview` | Validate and list planned phases |
+| GET | `/deployments/approvals` | Pending and decided deploy approvals |
+| POST | `/deployments/approvals/{id}/approve` | Record an approval |
+| POST | `/deployments/approvals/{id}/reject` | Reject with a note |
+| GET | `/deployments/locks` | Active and historical deploy locks |
+| POST | `/deployments/locks/{id}/break` | Operator-only stale lock break |
+| GET/POST | `/deployments/schedules` | Off-peak and cron deployment calendars |
+| PUT/DELETE | `/deployments/schedules/{id}` | Update or remove a schedule |
+| GET/POST | `/deployments/rollouts` | Canary-first or parallel fleet rollouts |
+| GET | `/deployments/rollouts/{id}` | Per-target child runs |
+| GET | `/deployments/parity?source_target_id=&target_id=` | Environment parity check |
+| GET/POST | `/deployments/webhooks` | Signed deployment triggers |
+| DELETE | `/deployments/webhooks/{id}` | Remove a webhook |
+| POST | `/deployments/webhooks/{name}/receive` | HMAC-verified inbound trigger |
+
 ## MCP
 
 | Method | Path |

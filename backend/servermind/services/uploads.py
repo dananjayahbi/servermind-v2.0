@@ -5,8 +5,10 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
+import shutil
 import threading
 import time
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -90,6 +92,47 @@ class UploadService:
             db.add(row)
             db.flush()
             return self._public_artifact(row)
+
+    def store_artifact_file(self, *, filename: str, path: Path) -> dict[str, Any]:
+        """Move a finished local file into the artifact store and register it."""
+        if not path.is_file():
+            raise UploadError(f"Artifact file not found: {path}")
+        size = path.stat().st_size
+        if size > MAX_ARTIFACT_BYTES:
+            raise ValidationError("Artifact exceeds the 2 GiB limit")
+        safe = re.sub(r"[^A-Za-z0-9._-]", "_", Path(filename).name) or "artifact"
+        stored_name = f"{uuid4().hex}_{safe}"
+        target = self.artifacts_dir / stored_name
+        try:
+            shutil.move(str(path), str(target))
+        except OSError:
+            shutil.copy2(path, target)
+            with suppress(OSError):
+                path.unlink()
+        digest = hashlib.sha256()
+        with target.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+        with session_scope() as db:
+            row = UploadArtifact(
+                filename=filename[:255],
+                stored_name=stored_name,
+                size_bytes=size,
+                sha256=digest.hexdigest(),
+            )
+            db.add(row)
+            db.flush()
+            data = self._public_artifact(row)
+        self.audit.emit(
+            category="CONFIG",
+            level="INFO",
+            action="artifact.created",
+            message=f"Stored artifact '{filename}' ({size} bytes)",
+            actor_type="OPERATOR",
+            actor_name="operator",
+            payload={"artifact_id": data["id"], "sha256": digest.hexdigest()},
+        )
+        return data
 
     def create_artifact(self, filename: str, content: bytes) -> dict[str, Any]:
         if len(content) > MAX_ARTIFACT_BYTES:

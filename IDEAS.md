@@ -159,6 +159,8 @@ Everything in the Deployment & Release Engineering domain below is intended to s
 | DEP-23 | Release pinning and freeze windows | Stop movement during an incident |
 | DEP-24 | Multi-tenant release channels | Different tenants can run different versions deliberately |
 
+**Shipped:** DEP-01 through DEP-24. Targets declare layout, supervisor, health gate, retention, channels, and approval policy. Releases are immutable, signed, manifest-backed, diffable, promotion-safe, cache-aware, and retained per target. The native pipeline runs preflight through the atomic switch, graceful reload, deep health gate, smoke suite, promotion, prune, and notification, rolls back on health failure, and stops before irreversible migrations. Locks are lease-independent, schedules and canary-first rollouts are operator-controlled, drift and parity checks compare intent with reality, and MCP deploy tools require a deploy scope, target grant, and lease.
+
 ---
 
 ## 6. Workflow Engine

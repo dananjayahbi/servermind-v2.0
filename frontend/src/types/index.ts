@@ -970,6 +970,23 @@ export interface AppSettings {
   log_tail_max_lines: number;
   siem_export_format: string;
   audit_chain_enabled: boolean;
+  deployment_enabled: boolean;
+  deployment_build_root: string;
+  deployment_default_retention: number;
+  deployment_lock_ttl_sec: number;
+  deployment_health_timeout_sec: number;
+  deployment_health_retries: number;
+  deployment_health_interval_sec: number;
+  deployment_artifact_max_bytes: number;
+  deployment_secret_scan_enabled: boolean;
+  deployment_build_cache_enabled: boolean;
+  deployment_notify_on_start: boolean;
+  deployment_notify_on_failure: boolean;
+  deployment_schedule_timezone: string;
+  deployment_agent_execute_default: boolean;
+  deployment_signature_algorithm: string;
+  deployment_smoke_timeout_sec: number;
+  deployment_allow_force_rollback: boolean;
   app_version: string;
   data_dir: string;
   mcp_url: string;
@@ -1735,4 +1752,338 @@ export interface LogTailResult {
   exit_code: number | null;
   truncated: boolean;
   collected_at: string;
+}
+
+export interface DeploymentChannel {
+  id: string;
+  target_id: string;
+  name: string;
+  tenant: string | null;
+  description: string | null;
+  release_id: string | null;
+  pinned_release_id: string | null;
+  app_root: string | null;
+  frozen: boolean;
+  freeze_until: string | null;
+  freeze_reason: string | null;
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DeploymentTarget {
+  id: string;
+  name: string;
+  app_name: string;
+  description: string | null;
+  profile_id: string;
+  published_server_id: string | null;
+  environment: string;
+  stack: string;
+  app_root: string;
+  releases_dir: string;
+  shared_dir: string;
+  current_symlink: string;
+  previous_symlink: string;
+  shared_paths: { source: string; target: string }[];
+  supervisor: string;
+  service_name: string | null;
+  reload_command: string | null;
+  reload_use_sudo: boolean;
+  health_url: string | null;
+  health_command: string | null;
+  health_release_field: string;
+  health_timeout_sec: number;
+  health_retries: number;
+  health_interval_sec: number;
+  health_max_latency_ms: number;
+  critical_routes: string[];
+  smoke_checks: { name?: string; command?: string; url?: string; expect?: string }[];
+  retention_count: number;
+  retention_days: number;
+  strategy: string;
+  default_channel: string;
+  requires_approval: boolean;
+  two_person: boolean;
+  allow_agent_deploy: boolean;
+  agent_grants: string[];
+  frozen: boolean;
+  freeze_until: string | null;
+  freeze_reason: string | null;
+  pinned_release_id: string | null;
+  build_command: string | null;
+  build_output_dir: string | null;
+  dependency_command: string | null;
+  migration_command: string | null;
+  backup_command: string | null;
+  quality_gate_command: string | null;
+  env_file: string;
+  env_keys: string[];
+  dependency_files: string[];
+  include_patterns: string[];
+  exclude_patterns: string[];
+  secret_patterns: string[];
+  notify_channels: { kind: string; target: string; enabled: boolean }[];
+  current_release_id: string | null;
+  previous_release_id: string | null;
+  last_deployed_at: string | null;
+  drift_status: string;
+  drift_details: Record<string, unknown>;
+  last_drift_check_at: string | null;
+  archived: boolean;
+  meta: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DeploymentRelease {
+  id: string;
+  release_id: string;
+  target_id: string | null;
+  app_name: string;
+  channel: string;
+  artifact_id: string | null;
+  artifact_sha256: string;
+  artifact_bytes: number;
+  artifact_signature: string | null;
+  signature_algorithm: string;
+  commit_sha: string | null;
+  branch: string | null;
+  built_at: string;
+  built_by: string;
+  runtime: string | null;
+  dependency_fingerprint: string | null;
+  manifest?: Record<string, unknown>;
+  file_count: number;
+  migrations: { id: string; path: string; unsafe?: boolean; reasons?: string[] }[];
+  env_keys: string[];
+  dependencies: string[];
+  status: string;
+  workflow_execution_id: string | null;
+  notes: string | null;
+  release_notes: string | null;
+  previous_release_id: string | null;
+  cache_hit: boolean;
+  source_dir: string | null;
+  meta: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface DeploymentStep {
+  id: string;
+  run_id: string;
+  phase: string;
+  label: string;
+  status: string;
+  order_index: number;
+  started_at: string | null;
+  completed_at: string | null;
+  duration_ms: number;
+  output: string | null;
+  error: string | null;
+  detail: Record<string, unknown>;
+}
+
+export interface DeploymentRun {
+  id: string;
+  target_id: string;
+  release_id: string;
+  channel_id: string | null;
+  channel: string;
+  phase: string;
+  status: string;
+  outcome: string | null;
+  trigger: string;
+  actor_type: string;
+  actor_name: string | null;
+  agent_id: string | null;
+  correlation_id: string;
+  strategy: string;
+  canary: boolean;
+  dry_run: boolean;
+  approval_id: string | null;
+  rollout_id: string | null;
+  parent_run_id: string | null;
+  rollback_of: string | null;
+  rollback_release_id: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+  duration_ms: number;
+  health: Record<string, unknown>;
+  diff: DeploymentDiff | Record<string, never>;
+  migration_plan: MigrationPlan | Record<string, never>;
+  preflight: Record<string, unknown>;
+  parity: Record<string, unknown>;
+  cache_hit: boolean;
+  cancel_requested: boolean;
+  cancellable: boolean;
+  error: string | null;
+  notes: string | null;
+  meta: Record<string, unknown>;
+  created_at: string;
+  steps?: DeploymentStep[];
+  target?: DeploymentTarget | null;
+  release?: DeploymentRelease | null;
+  approval?: DeploymentApproval;
+}
+
+export interface DeploymentDiff {
+  left: string;
+  right: string;
+  files: {
+    added: string[];
+    removed: string[];
+    changed: string[];
+    added_count: number;
+    removed_count: number;
+    changed_count: number;
+  };
+  migrations: { added: string[]; removed: string[]; unsafe: string[] };
+  dependencies: { added: string[]; removed: string[] };
+  env_keys: { added: string[]; removed: string[] };
+  runtime: { left: string | null; right: string | null };
+  commit: { left: string | null; right: string | null };
+}
+
+export interface MigrationPlan {
+  release_id: string;
+  base_release_id: string | null;
+  migrations: { id: string; path: string; unsafe?: boolean; reasons?: string[] }[];
+  count: number;
+  unsafe: { id: string; path: string; unsafe?: boolean; reasons?: string[] }[];
+  safe: boolean;
+  action: string;
+  requires_backup: boolean;
+  guidance: string;
+}
+
+export interface DeploymentApproval {
+  id: string;
+  target_id: string;
+  target_name: string | null;
+  release_id: string;
+  run_id: string | null;
+  channel: string;
+  status: string;
+  requested_by: string;
+  actor_type: string;
+  reason: string | null;
+  required_approvals: number;
+  approvals: { by: string; at: string; note?: string | null }[];
+  diff: DeploymentDiff | Record<string, never>;
+  health_plan: Record<string, unknown>;
+  expires_at: string | null;
+  decided_at: string | null;
+  decision_note: string | null;
+  created_at: string;
+}
+
+export interface DeploymentLock {
+  id: string;
+  target_id: string;
+  run_id: string | null;
+  owner: string;
+  reason: string | null;
+  status: string;
+  acquired_at: string;
+  heartbeat_at: string;
+  expires_at: string;
+  released_at: string | null;
+  released_by: string | null;
+  note: string | null;
+}
+
+export interface DeploymentSchedule {
+  id: string;
+  name: string;
+  target_id: string;
+  channel: string;
+  kind: string;
+  cron: string | null;
+  timezone: string;
+  days: string[];
+  window_start: string | null;
+  window_end: string | null;
+  at: string | null;
+  release_mode: string;
+  release_id: string | null;
+  enabled: boolean;
+  next_run_at: string | null;
+  last_run_at: string | null;
+  last_run_id: string | null;
+  created_by: string;
+  meta: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface DeploymentRollout {
+  id: string;
+  name: string;
+  release_id: string;
+  target_ids: string[];
+  strategy: string;
+  max_parallel: number;
+  halt_on_failure: boolean;
+  canary_target_id: string | null;
+  channel: string;
+  status: string;
+  started_at: string | null;
+  completed_at: string | null;
+  summary: {
+    targets?: number;
+    succeeded?: number;
+    failed?: number;
+    halted?: boolean;
+    results?: { run_id: string; target_id: string; status: string }[];
+    error?: string;
+  };
+  child_run_ids: string[];
+  created_by: string;
+  meta: Record<string, unknown>;
+  created_at: string;
+  runs?: DeploymentRun[];
+}
+
+export interface DeploymentWebhook {
+  id: string;
+  name: string;
+  target_id: string;
+  channel: string;
+  enabled: boolean;
+  last_received_at: string | null;
+  last_run_id: string | null;
+  created_by: string;
+  created_at: string;
+}
+
+export interface DeploymentOverview {
+  targets: number;
+  releases: number;
+  deployments_24h: number;
+  success_rate: number;
+  rollbacks_24h: number;
+  failures_24h: number;
+  pending_approvals: number;
+  active_locks: number;
+  drifting_targets: number;
+  frozen_targets: number;
+  recent_runs: DeploymentRun[];
+  generated_at: string;
+}
+
+export interface DeploymentPreset {
+  key: string;
+  name: string;
+  label: string;
+  runtime: string;
+  build_command: string;
+  build_output_dir: string;
+  dependency_files: string[];
+  include_patterns: string[];
+  exclude_patterns: string[];
+  supervisor: string;
+  reload_command: string;
+  health_url: string;
+  shared_paths: { source: string; target: string }[];
+  migration_command?: string;
 }

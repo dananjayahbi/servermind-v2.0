@@ -186,6 +186,16 @@ Package boundaries:
 | Workflow | Saved node graph, variables, tags, metadata |
 | WorkflowExecution | One run, its target, status, node logs, error |
 | UploadArtifact | File stored by the operator for workflow use |
+| DeploymentTarget | Declared application root, shared paths, supervisor, health gate, retention, and safety policy |
+| DeploymentChannel | Named release stream, optionally tenant-scoped, with its own pointer and freeze state |
+| DeploymentRelease | Immutable artifact, manifest, provenance, checksum, signature, migrations, and dependency fingerprint |
+| DeploymentRun | One correlated attempt to put one release on one target, with phase and outcome |
+| DeploymentStep | Per-phase status, duration, output, and failure reason |
+| DeploymentLock | Exclusive mutation lock per target, independent of lease TTL |
+| DeploymentApproval | Pending or resolved deploy decision, with optional two-person rule |
+| DeploymentSchedule | Off-peak window, cron, or one-time deployment calendar |
+| DeploymentRollout | Canary-first or parallel fleet rollout with a halt policy |
+| DeploymentWebhook | Signed inbound deployment trigger |
 | AppSetting | Persisted application configuration |
 | ServerMetricSample | Time series used by analytics and sparklines |
 | Tunnel | Active local port forward, its owner and endpoint |
@@ -213,6 +223,10 @@ Package boundaries:
 
 **Workflow execution:** PENDING → RUNNING → SUCCEEDED, FAILED, or CANCELLED.
 
+**Deployment run:** PENDING or BLOCKED → RUNNING → SUCCEEDED, FAILED, ROLLED_BACK, or CANCELLED; a health failure after the switch rolls back automatically unless the migration plan is irreversible.
+
+**Deployment lock:** ACTIVE → RELEASED, EXPIRED, or BROKEN. Only one ACTIVE lock may exist per target.
+
 ---
 
 ## 6. MCP Contract
@@ -234,6 +248,12 @@ Package boundaries:
 | get_server_stats | Read live system statistics for a leased server |
 | send_terminal_input | Send input to the leased server's persistent shell |
 | read_logs | Read audit events visible to the calling agent |
+| list_deploy_targets | List targets the operator has enabled for agent deployment |
+| preview_deployment | Validate a target and release and show the planned phases |
+| start_deployment | Start a deploy with a deploy-capable lease and target grant |
+| get_deployment | Read phase status, health results, and failures |
+| list_releases | Inspect retained releases and manifests |
+| rollback_deployment | Restore a retained release under the same guards |
 
 ### 6.2 Agent-visible errors
 
@@ -273,8 +293,9 @@ Light theme only. Warm off-white canvas, white cards, deep teal and coral-orange
 7. **Workflows** — gallery, builder, run, history, parallel launch.
 8. **Analytics** — host metrics, command volume, lease utilization, error rate, sparklines.
 9. **Audit** — filterable live log with export and detail drawer.
-10. **MCP Setup** — transport choice, per-client snippets, health checks.
-11. **Settings** — ports, retention, security, data directory, backups.
+10. **Deployments** — targets, release registry, live phase timeline, approvals, channels, schedules, rollouts, drift, locks, and one-click rollback.
+11. **MCP Setup** — transport choice, per-client snippets, health checks.
+12. **Settings** — ports, retention, security, data directory, backups, deployment policy.
 
 ### 7.3 Motion and loading
 
@@ -321,6 +342,19 @@ Light theme only. Warm off-white canvas, white cards, deep teal and coral-orange
 - Alert rules can deliver to chat, email, or webhook channels; every attempt and failure is recorded.
 - Session recordings can be replayed command by command, and saved searches provide reusable filters with a live tail.
 
+### 8.2 Deployment Subsystem
+
+- A deployment target declares the application root, releases and shared directories, supervisor, healthy endpoint, retention, channels, and approval policy.
+- Heavy work stays on the operator machine. The packaged artifact is immutable, checksum-addressed, HMAC-signed, and send over the existing SFTP runtime.
+- Phase order is preflight, quality gate, build, package, transfer, verify, stage, dependencies, migrations, atomic switch, graceful reload, health gate, smoke suite, promote, prune, and notify.
+- The live `current` pointer is untouched until the artifact is staged and verified. The switch is a single atomic symlink replacement.
+- Health failure after the switch restores the previous release and reloads it. An irreversible migration stops before the switch and escalates instead of pretending a code rollback is safe.
+- Every target has one mutation lock, independent of lease TTL. Stale locks expire and only the operator can break them, with an audit entry.
+- Releases can be promoted to another environment without rebuilding, rolled back to any retained release, pinned per target or channel, and frozen during an incident.
+- The migration planner flags destructive expand-and-contract violations, the release diff reports files, migrations, dependencies, and environment keys, and drift detection compares the declared layout with the observed target.
+- Deployment calendars, canary-first fleet rollouts, signed webhooks, and chat or email notifications reuse the workflow, fleet, and observability layers.
+- Agent deployment is off by default per target, requires a deploy-capable lease or an explicit grant, and never permits target creation, publishing, or forced rollback.
+
 ---
 
 ## 9. Security Plan
@@ -345,6 +379,10 @@ Protect against other local users, malicious web pages targeting loopback, accid
 - Path traversal protection for uploads and artifact storage.
 - CSP and security headers on the served console.
 - Dependency and secret scanning in the release checklist.
+- Deployment artifacts exclude environment files and are scanned for secret patterns before packaging.
+- The deploy user owns the application tree, the shared environment file stays mode 600, and sudo is limited to the declared reload command.
+- Release ids and remote paths are generated by the system and validated against the target root; agent-supplied shell fragments are never interpolated.
+- Agent deployment requires both the deploy scope and a per-target operator grant or a deploy-capable lease.
 
 ---
 
@@ -361,6 +399,8 @@ Protect against other local users, malicious web pages targeting loopback, accid
 - Health endpoint with subsystem checks.
 - Structured error taxonomy and stable API error codes.
 - No fire-and-forget operations that can lose audit records.
+- Deployment locks expire on a configured TTL and are released on every exit path; a stale lock is operator-breakable and audited.
+- Deployment checkpoints and phase steps are persisted, so a restart leaves an honest record of where a run stopped.
 
 ---
 
@@ -438,6 +478,15 @@ Protect against other local users, malicious web pages targeting loopback, accid
 - Parallel execution.
 - Artifact uploads and local build integration.
 - Parallel DAG levels, conditional branches, retries, timeouts, compensation, checkpoints, replay, approvals, pause/resume/step, typed contracts, runtime secrets, triggers, versioning, dry runs, snippets, execution diff, resource limits, and server-pool loops.
+
+### Phase 3.5 — Deployment and release engineering (shipped)
+
+- Deployment targets, channels, immutable releases, manifests, and provenance.
+- Native pipeline from preflight through package, transfer, verify, stage, migrate, atomic switch, reload, health, promote, prune, and notify.
+- Health-gated automatic rollback, migration planning, release diff, drift, parity, and retention.
+- Approvals with an optional two-person rule, independent deployment locks, freeze windows, pinning, and signed webhooks.
+- Off-peak calendars, canary-first and parallel fleet rollouts, secret rotation, and deployment notifications.
+- Console Deployments workspace and scope-gated MCP deploy tools.
 
 ### Phase 4 — Analytics, polish, and hardening
 

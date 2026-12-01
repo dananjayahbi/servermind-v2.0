@@ -1125,6 +1125,367 @@ class AuditAnchor(Base):
     )
 
 
+# ---------------------------------------------------------------------------
+# Deployment and release engineering (DEP-01..DEP-24)
+# ---------------------------------------------------------------------------
+
+
+class DeploymentTarget(Base, TimestampMixin):
+    """Declares how one application is deployed to one server."""
+
+    __tablename__ = "deployment_targets"
+    __table_args__ = (
+        Index("uq_deployment_target_name", "name", unique=True),
+        Index("ix_deployment_target_profile", "profile_id"),
+        Index("ix_deployment_target_status", "archived", "frozen"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    app_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    profile_id: Mapped[str] = mapped_column(
+        ForeignKey("server_profiles.id", ondelete="RESTRICT"), nullable=False
+    )
+    published_server_id: Mapped[str | None] = mapped_column(String(36))
+    environment: Mapped[str] = mapped_column(String(24), default="staging", nullable=False)
+    stack: Mapped[str] = mapped_column(String(32), default="custom", nullable=False)
+    app_root: Mapped[str] = mapped_column(String(500), default="/var/www/app", nullable=False)
+    releases_dir: Mapped[str] = mapped_column(String(500), default="releases", nullable=False)
+    shared_dir: Mapped[str] = mapped_column(String(500), default="shared", nullable=False)
+    current_symlink: Mapped[str] = mapped_column(String(120), default="current", nullable=False)
+    previous_symlink: Mapped[str] = mapped_column(String(120), default="previous", nullable=False)
+    shared_paths: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON, default=list, nullable=False
+    )
+    supervisor: Mapped[str] = mapped_column(String(32), default="systemd", nullable=False)
+    service_name: Mapped[str | None] = mapped_column(String(160))
+    reload_command: Mapped[str | None] = mapped_column(Text)
+    reload_use_sudo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    health_url: Mapped[str | None] = mapped_column(Text)
+    health_command: Mapped[str | None] = mapped_column(Text)
+    health_release_field: Mapped[str] = mapped_column(
+        String(120), default="release_id", nullable=False
+    )
+    health_timeout_sec: Mapped[int] = mapped_column(Integer, default=15, nullable=False)
+    health_retries: Mapped[int] = mapped_column(Integer, default=6, nullable=False)
+    health_interval_sec: Mapped[int] = mapped_column(Integer, default=5, nullable=False)
+    health_max_latency_ms: Mapped[int] = mapped_column(Integer, default=3000, nullable=False)
+    critical_routes: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    smoke_checks: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON, default=list, nullable=False
+    )
+    retention_count: Mapped[int] = mapped_column(Integer, default=5, nullable=False)
+    retention_days: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    strategy: Mapped[str] = mapped_column(String(24), default="symlink", nullable=False)
+    default_channel: Mapped[str] = mapped_column(String(80), default="stable", nullable=False)
+    requires_approval: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    two_person: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    allow_agent_deploy: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    agent_grants: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    frozen: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    freeze_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    freeze_reason: Mapped[str | None] = mapped_column(Text)
+    pinned_release_id: Mapped[str | None] = mapped_column(String(120))
+    build_command: Mapped[str | None] = mapped_column(Text)
+    build_output_dir: Mapped[str | None] = mapped_column(String(500))
+    dependency_command: Mapped[str | None] = mapped_column(Text)
+    migration_command: Mapped[str | None] = mapped_column(Text)
+    backup_command: Mapped[str | None] = mapped_column(Text)
+    quality_gate_command: Mapped[str | None] = mapped_column(Text)
+    env_file: Mapped[str] = mapped_column(String(500), default="shared/.env", nullable=False)
+    env_keys: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    dependency_files: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    include_patterns: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    exclude_patterns: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    secret_patterns: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    notify_channels: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON, default=list, nullable=False
+    )
+    current_release_id: Mapped[str | None] = mapped_column(String(120))
+    previous_release_id: Mapped[str | None] = mapped_column(String(120))
+    last_deployed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    drift_status: Mapped[str] = mapped_column(String(24), default="unknown", nullable=False)
+    drift_details: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    last_drift_check_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    archived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    meta: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+
+
+class DeploymentChannel(Base, TimestampMixin):
+    """A named release stream such as stable, canary, or a tenant channel."""
+
+    __tablename__ = "deployment_channels"
+    __table_args__ = (
+        Index("uq_deployment_channel", "target_id", "name", unique=True),
+        Index("ix_deployment_channel_release", "release_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    target_id: Mapped[str] = mapped_column(
+        ForeignKey("deployment_targets.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    tenant: Mapped[str | None] = mapped_column(String(120))
+    description: Mapped[str | None] = mapped_column(Text)
+    release_id: Mapped[str | None] = mapped_column(String(120))
+    pinned_release_id: Mapped[str | None] = mapped_column(String(120))
+    app_root: Mapped[str | None] = mapped_column(String(500))
+    frozen: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    freeze_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    freeze_reason: Mapped[str | None] = mapped_column(Text)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+
+class DeploymentRelease(Base, TimestampMixin):
+    """One immutable, hash-addressed artifact."""
+
+    __tablename__ = "deployment_releases"
+    __table_args__ = (
+        Index("uq_deployment_release_id", "release_id", unique=True),
+        Index("ix_deployment_release_target", "target_id", "built_at"),
+        Index("ix_deployment_release_app", "app_name", "built_at"),
+        Index("ix_deployment_release_status", "status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    release_id: Mapped[str] = mapped_column(String(120), nullable=False)
+    target_id: Mapped[str | None] = mapped_column(String(36))
+    app_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    channel: Mapped[str] = mapped_column(String(80), default="stable", nullable=False)
+    artifact_id: Mapped[str | None] = mapped_column(String(36))
+    artifact_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    artifact_bytes: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    artifact_signature: Mapped[str | None] = mapped_column(String(128))
+    signature_algorithm: Mapped[str] = mapped_column(
+        String(32), default="hmac-sha256", nullable=False
+    )
+    commit_sha: Mapped[str | None] = mapped_column(String(80))
+    branch: Mapped[str | None] = mapped_column(String(160))
+    built_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    built_by: Mapped[str] = mapped_column(String(120), default="operator", nullable=False)
+    runtime: Mapped[str | None] = mapped_column(String(120))
+    dependency_fingerprint: Mapped[str | None] = mapped_column(String(64))
+    manifest: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    file_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    migrations: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON, default=list, nullable=False
+    )
+    env_keys: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    dependencies: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    status: Mapped[str] = mapped_column(String(24), default="BUILT", nullable=False)
+    workflow_execution_id: Mapped[str | None] = mapped_column(String(36))
+    notes: Mapped[str | None] = mapped_column(Text)
+    release_notes: Mapped[str | None] = mapped_column(Text)
+    previous_release_id: Mapped[str | None] = mapped_column(String(120))
+    cache_hit: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    source_dir: Mapped[str | None] = mapped_column(Text)
+    meta: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+
+
+class DeploymentRun(Base, TimestampMixin):
+    """One attempt to put one release on one target."""
+
+    __tablename__ = "deployment_runs"
+    __table_args__ = (
+        Index("ix_deployment_run_target", "target_id", "created_at"),
+        Index("ix_deployment_run_status", "status"),
+        Index("ix_deployment_run_correlation", "correlation_id"),
+        Index("ix_deployment_run_rollout", "rollout_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    target_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    release_id: Mapped[str] = mapped_column(String(120), nullable=False)
+    channel_id: Mapped[str | None] = mapped_column(String(36))
+    channel: Mapped[str] = mapped_column(String(80), default="stable", nullable=False)
+    phase: Mapped[str] = mapped_column(String(32), default="QUEUED", nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="PENDING", nullable=False)
+    outcome: Mapped[str | None] = mapped_column(String(32))
+    trigger: Mapped[str] = mapped_column(String(32), default="console", nullable=False)
+    actor_type: Mapped[str] = mapped_column(String(16), default="OPERATOR", nullable=False)
+    actor_name: Mapped[str | None] = mapped_column(String(120))
+    agent_id: Mapped[str | None] = mapped_column(String(36))
+    correlation_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    strategy: Mapped[str] = mapped_column(String(24), default="symlink", nullable=False)
+    canary: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    dry_run: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    approval_id: Mapped[str | None] = mapped_column(String(36))
+    rollout_id: Mapped[str | None] = mapped_column(String(36))
+    parent_run_id: Mapped[str | None] = mapped_column(String(36))
+    rollback_of: Mapped[str | None] = mapped_column(String(36))
+    rollback_release_id: Mapped[str | None] = mapped_column(String(120))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    health: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    diff: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    migration_plan: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    preflight: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    parity: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    cache_hit: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    cancel_requested: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    cancellable: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    error: Mapped[str | None] = mapped_column(Text)
+    notes: Mapped[str | None] = mapped_column(Text)
+    meta: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+
+
+class DeploymentStep(Base):
+    """Per-phase status, duration, output, and failure reason."""
+
+    __tablename__ = "deployment_steps"
+    __table_args__ = (Index("ix_deployment_step_run", "run_id", "order_index"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    run_id: Mapped[str] = mapped_column(
+        ForeignKey("deployment_runs.id", ondelete="CASCADE"), nullable=False
+    )
+    phase: Mapped[str] = mapped_column(String(48), nullable=False)
+    label: Mapped[str] = mapped_column(String(160), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), default="PENDING", nullable=False)
+    order_index: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    output: Mapped[str | None] = mapped_column(Text)
+    error: Mapped[str | None] = mapped_column(Text)
+    detail: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+
+
+class DeploymentLock(Base):
+    """Exclusive mutation lock per target, independent of lease TTL."""
+
+    __tablename__ = "deployment_locks"
+    __table_args__ = (
+        Index(
+            "uq_active_deployment_lock",
+            "target_id",
+            unique=True,
+            sqlite_where=text("status = 'ACTIVE'"),
+        ),
+        Index("ix_deployment_lock_status", "status", "expires_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    target_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    run_id: Mapped[str | None] = mapped_column(String(36))
+    owner: Mapped[str] = mapped_column(String(120), default="operator", nullable=False)
+    reason: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16), default="ACTIVE", nullable=False)
+    acquired_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    heartbeat_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    released_by: Mapped[str | None] = mapped_column(String(120))
+    note: Mapped[str | None] = mapped_column(Text)
+
+
+class DeploymentApproval(Base, TimestampMixin):
+    """A pending or resolved deployment approval decision."""
+
+    __tablename__ = "deployment_approvals"
+    __table_args__ = (
+        Index("ix_deployment_approval_status", "status", "created_at"),
+        Index("ix_deployment_approval_target", "target_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    target_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    release_id: Mapped[str] = mapped_column(String(120), nullable=False)
+    run_id: Mapped[str | None] = mapped_column(String(36))
+    channel: Mapped[str] = mapped_column(String(80), default="stable", nullable=False)
+    status: Mapped[str] = mapped_column(String(24), default="PENDING", nullable=False)
+    requested_by: Mapped[str] = mapped_column(String(120), default="operator", nullable=False)
+    actor_type: Mapped[str] = mapped_column(String(16), default="OPERATOR", nullable=False)
+    reason: Mapped[str | None] = mapped_column(Text)
+    required_approvals: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    approvals: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON, default=list, nullable=False
+    )
+    diff: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    health_plan: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decision_note: Mapped[str | None] = mapped_column(Text)
+
+
+class DeploymentSchedule(Base, TimestampMixin):
+    """Off-peak or recurring deployment calendar entry."""
+
+    __tablename__ = "deployment_schedules"
+    __table_args__ = (
+        Index("ix_deployment_schedule_due", "enabled", "next_run_at"),
+        Index("ix_deployment_schedule_target", "target_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    target_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    channel: Mapped[str] = mapped_column(String(80), default="stable", nullable=False)
+    kind: Mapped[str] = mapped_column(String(24), default="daily", nullable=False)
+    cron: Mapped[str | None] = mapped_column(String(120))
+    timezone: Mapped[str] = mapped_column(String(64), default="local", nullable=False)
+    days: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    window_start: Mapped[str | None] = mapped_column(String(8))
+    window_end: Mapped[str | None] = mapped_column(String(8))
+    at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    release_mode: Mapped[str] = mapped_column(String(24), default="latest", nullable=False)
+    release_id: Mapped[str | None] = mapped_column(String(120))
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_run_id: Mapped[str | None] = mapped_column(String(36))
+    created_by: Mapped[str] = mapped_column(String(120), default="operator", nullable=False)
+    meta: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+
+
+class DeploymentRollout(Base, TimestampMixin):
+    """A canary-first or parallel fleet deployment of one release."""
+
+    __tablename__ = "deployment_rollouts"
+    __table_args__ = (Index("ix_deployment_rollout_status", "status"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    release_id: Mapped[str] = mapped_column(String(120), nullable=False)
+    target_ids: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    strategy: Mapped[str] = mapped_column(String(24), default="canary", nullable=False)
+    max_parallel: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    halt_on_failure: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    canary_target_id: Mapped[str | None] = mapped_column(String(36))
+    channel: Mapped[str] = mapped_column(String(80), default="stable", nullable=False)
+    status: Mapped[str] = mapped_column(String(24), default="PENDING", nullable=False)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    summary: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    child_run_ids: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    created_by: Mapped[str] = mapped_column(String(120), default="operator", nullable=False)
+    meta: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+
+
+class DeploymentWebhook(Base, TimestampMixin):
+    """A signed inbound deployment trigger."""
+
+    __tablename__ = "deployment_webhooks"
+    __table_args__ = (Index("uq_deployment_webhook_name", "name", unique=True),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    target_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    channel: Mapped[str] = mapped_column(String(80), default="stable", nullable=False)
+    secret_enc: Mapped[str] = mapped_column(Text, nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    last_received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_run_id: Mapped[str | None] = mapped_column(String(36))
+    created_by: Mapped[str] = mapped_column(String(120), default="operator", nullable=False)
+
 
 __all__ = [
     "AccessRequest",
@@ -1139,6 +1500,16 @@ __all__ = [
     "Base",
     "CommandRecord",
     "DecommissionJob",
+    "DeploymentApproval",
+    "DeploymentChannel",
+    "DeploymentLock",
+    "DeploymentRelease",
+    "DeploymentRollout",
+    "DeploymentRun",
+    "DeploymentSchedule",
+    "DeploymentStep",
+    "DeploymentTarget",
+    "DeploymentWebhook",
     "DesiredState",
     "DiscoveryJob",
     "FleetImport",

@@ -28,6 +28,7 @@ from servermind.services.audit import AuditService, set_audit_service
 from servermind.services.commands import CommandService
 from servermind.services.connections import ConnectionService
 from servermind.services.context import ContextService
+from servermind.services.deployment import DeploymentService
 from servermind.services.federation import PeerDirectory
 from servermind.services.fleet import FleetService
 from servermind.services.idempotency import IdempotencyService
@@ -168,12 +169,26 @@ class AppState:
             secret_resolver=self.workflows.resolve_secret,
         )
         self.fleet.alert_dispatcher = self.observability.dispatch_alert
+        self.deployments = DeploymentService(
+            profiles=self.profiles,
+            published=self.published,
+            runtime=self.runtime,
+            uploads=self.uploads,
+            broker=self.broker,
+            audit=self.audit,
+            settings=self.settings,
+            data_root=self.paths.root,
+            box=self.box,
+            observability=self.observability,
+        )
+        self.workflow_engine.deployments = self.deployments
         self.mcp, self.mcp_app = create_mcp(self)
         self._sweep_task: asyncio.Task | None = None
         self._housekeeping_task: asyncio.Task | None = None
         self._fleet_task: asyncio.Task | None = None
         self._workflow_task: asyncio.Task | None = None
         self._observability_task: asyncio.Task | None = None
+        self._deployment_task: asyncio.Task | None = None
 
     # ------------------------------------------------------------------
     # Factories
@@ -243,6 +258,7 @@ class AppState:
             fleet=self.fleet,
             workflows=self.workflows,
             observability=self.observability,
+            deployments=self.deployments,
         )
 
     # ------------------------------------------------------------------
@@ -266,12 +282,16 @@ class AppState:
         await asyncio.to_thread(self.fleet.ensure_defaults)
         await asyncio.to_thread(self.workflows.ensure_defaults)
         await asyncio.to_thread(self.observability.ensure_defaults)
+        await asyncio.to_thread(self.deployments.ensure_defaults)
         self._sweep_task = asyncio.create_task(self._lease_sweeper(), name="sm-lease-sweeper")
         self._housekeeping_task = asyncio.create_task(self._housekeeping(), name="sm-housekeeping")
         self._fleet_task = asyncio.create_task(self._fleet_sweeper(), name="sm-fleet-sweeper")
         self._workflow_task = asyncio.create_task(self._workflow_sweeper(), name="sm-workflow-sweeper")
         self._observability_task = asyncio.create_task(
             self._observability_sweeper(), name="sm-observability-sweeper"
+        )
+        self._deployment_task = asyncio.create_task(
+            self._deployment_sweeper(), name="sm-deployment-sweeper"
         )
         self.audit.emit(
             category="SYSTEM",
@@ -289,6 +309,7 @@ class AppState:
             self._fleet_task,
             self._workflow_task,
             self._observability_task,
+            self._deployment_task,
         )
         for task in tasks:
             if task:
@@ -402,6 +423,19 @@ class AppState:
             except Exception:
                 logger.exception("Observability sweeper failed")
             await asyncio.sleep(60)
+
+    async def _deployment_sweeper(self) -> None:
+        """Expire stale deploy locks and fire due deployment calendars."""
+        while True:
+            try:
+                summary = await asyncio.to_thread(self.deployments.sweep)
+                if any(summary.values()):
+                    logger.info("Deployment sweep: %s", summary)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("Deployment sweeper failed")
+            await asyncio.sleep(30)
 
     async def _housekeeping(self) -> None:
         while True:

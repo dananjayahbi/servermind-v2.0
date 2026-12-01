@@ -129,6 +129,24 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "log_tail_max_lines": 500,
     "siem_export_format": "jsonl",
     "audit_chain_enabled": True,
+    # Deployment and release engineering (DEP-01..DEP-24)
+    "deployment_enabled": True,
+    "deployment_build_root": "",
+    "deployment_default_retention": 5,
+    "deployment_lock_ttl_sec": 1800,
+    "deployment_health_timeout_sec": 15,
+    "deployment_health_retries": 6,
+    "deployment_health_interval_sec": 5,
+    "deployment_artifact_max_bytes": 536870912,
+    "deployment_secret_scan_enabled": True,
+    "deployment_build_cache_enabled": True,
+    "deployment_notify_on_start": True,
+    "deployment_notify_on_failure": True,
+    "deployment_schedule_timezone": "local",
+    "deployment_agent_execute_default": False,
+    "deployment_signature_algorithm": "hmac-sha256",
+    "deployment_smoke_timeout_sec": 60,
+    "deployment_allow_force_rollback": False,
 }
 
 _NUMERIC_BOUNDS: dict[str, tuple[int, int]] = {
@@ -195,6 +213,13 @@ _NUMERIC_BOUNDS: dict[str, tuple[int, int]] = {
     "forecast_window_days": (1, 365),
     "forecast_min_points": (3, 5000),
     "log_tail_max_lines": (1, 10000),
+    "deployment_default_retention": (1, 100),
+    "deployment_lock_ttl_sec": (60, 86400),
+    "deployment_health_timeout_sec": (1, 300),
+    "deployment_health_retries": (0, 60),
+    "deployment_health_interval_sec": (1, 120),
+    "deployment_artifact_max_bytes": (1024, 4 * 1024 * 1024 * 1024),
+    "deployment_smoke_timeout_sec": (1, 3600),
 }
 
 _SENSITIVE_KEYS: set[str] = set()
@@ -395,6 +420,13 @@ class SettingsService:
                 "observability_enabled",
                 "prometheus_enabled",
                 "audit_chain_enabled",
+                "deployment_enabled",
+                "deployment_secret_scan_enabled",
+                "deployment_build_cache_enabled",
+                "deployment_notify_on_start",
+                "deployment_notify_on_failure",
+                "deployment_agent_execute_default",
+                "deployment_allow_force_rollback",
             } and not isinstance(value, bool):
                 raise ValidationError(f"{key} must be a boolean")
             if key == "fleet_discovery_ports":
@@ -451,6 +483,14 @@ class SettingsService:
                 value = str(value or "jsonl").strip().lower()
                 if value not in {"jsonl", "cef", "syslog"}:
                     raise ValidationError("siem_export_format must be jsonl, cef, or syslog")
+            if key == "deployment_build_root":
+                value = str(value or "").strip()
+            if key == "deployment_schedule_timezone":
+                value = str(value or "local").strip() or "local"
+            if key == "deployment_signature_algorithm":
+                value = str(value or "hmac-sha256").strip().lower()
+                if value != "hmac-sha256":
+                    raise ValidationError("deployment_signature_algorithm must be hmac-sha256")
             if key in {"lease_safe_windows", "lease_blackout_windows"}:
                 value = _validate_windows(key, value)
             if key == "lease_ttl_classes":

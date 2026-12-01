@@ -1178,6 +1178,99 @@ def register_tools(mcp: FastMCP, get_ops: OpsFactory) -> None:
         )
 
     # ------------------------------------------------------------------
+    # Deployments
+    # ------------------------------------------------------------------
+    @mcp.tool()
+    async def list_deploy_targets(ctx: Context) -> dict[str, Any]:
+        """List deployment targets the operator has enabled for agent deployment."""
+        ops = await get_ops(ctx)
+        return await _run(ctx, ops.list_deploy_targets)
+
+    @mcp.tool()
+    async def preview_deployment(
+        target: Annotated[str, Field(description="Deployment target id or name")],
+        release_id: Annotated[str, Field(description="Release id from list_releases")],
+        channel: Annotated[str | None, Field(description="Release channel")] = None,
+        *,
+        ctx: Context,
+    ) -> dict[str, Any]:
+        """Validate a target and release and return the phases without executing."""
+        ops = await get_ops(ctx)
+        return await _run(
+            ctx,
+            lambda: ops.preview_deployment(
+                target=target, release_id=release_id, channel=channel
+            ),
+        )
+
+    @mcp.tool()
+    async def start_deployment(
+        target: Annotated[str, Field(description="Deployment target id or name")],
+        release_id: Annotated[str, Field(description="Release id from list_releases")],
+        channel: Annotated[str | None, Field(description="Release channel")] = None,
+        dry_run: Annotated[bool, Field(description="Plan without remote changes")] = False,
+        approval_id: Annotated[str | None, Field(description="Approved deployment approval id")] = None,
+        idempotency_key: Annotated[str | None, Field(description="Safe retry key")] = None,
+        *,
+        ctx: Context,
+    ) -> dict[str, Any]:
+        """Start a deployment; requires a deploy-capable lease and an enabled target."""
+        ops = await get_ops(ctx)
+        return await _run(
+            ctx,
+            lambda: ops.start_deployment(
+                target=target,
+                release_id=release_id,
+                channel=channel,
+                dry_run=dry_run,
+                approval_id=approval_id,
+                idempotency_key=idempotency_key,
+            ),
+        )
+
+    @mcp.tool()
+    async def get_deployment(
+        run_id: Annotated[str, Field(description="Deployment run id")],
+        *,
+        ctx: Context,
+    ) -> dict[str, Any]:
+        """Read a deployment run's phase timeline, health results, and failures."""
+        ops = await get_ops(ctx)
+        return await _run(ctx, lambda: ops.get_deployment(run_id=run_id))
+
+    @mcp.tool()
+    async def list_releases(
+        target: Annotated[str, Field(description="Deployment target id or name")],
+        limit: Annotated[int, Field(description="Releases to return", ge=1, le=100)] = 25,
+        *,
+        ctx: Context,
+    ) -> dict[str, Any]:
+        """List retained releases for a deployment target."""
+        ops = await get_ops(ctx)
+        return await _run(ctx, lambda: ops.list_releases(target=target, limit=limit))
+
+    @mcp.tool()
+    async def rollback_deployment(
+        target: Annotated[str, Field(description="Deployment target id or name")],
+        release_id: Annotated[str | None, Field(description="Retained release to restore")] = None,
+        channel: Annotated[str | None, Field(description="Release channel")] = None,
+        idempotency_key: Annotated[str | None, Field(description="Safe retry key")] = None,
+        *,
+        ctx: Context,
+    ) -> dict[str, Any]:
+        """Roll back to a retained release after the same lease and grant checks."""
+        ops = await get_ops(ctx)
+        return await _run(
+            ctx,
+            lambda: ops.rollback_deployment(
+                target=target,
+                release_id=release_id,
+                channel=channel,
+                idempotency_key=idempotency_key,
+            ),
+        )
+
+    # ------------------------------------------------------------------
     # Federation
     # ------------------------------------------------------------------
     @mcp.tool()

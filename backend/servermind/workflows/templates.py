@@ -16,6 +16,90 @@ def _edge(edge_id: str, source: str, target: str, label: str | None = None) -> d
 def build_default_templates() -> list[dict[str, Any]]:
     return [
         {
+            "id": "zero-downtime-deploy",
+            "name": "Zero-downtime release",
+            "description": (
+                "Build and package locally, transfer atomically, switch the symlink, "
+                "reload gracefully, verify health, and roll back on failure."
+            ),
+            "tags": ["deploy", "zero-downtime", "release"],
+            "variables": [
+                {
+                    "key": "target",
+                    "label": "Deployment target id or name",
+                    "default": "",
+                    "required": True,
+                },
+                {
+                    "key": "source_dir",
+                    "label": "Local source directory",
+                    "default": "",
+                    "required": True,
+                },
+                {
+                    "key": "channel",
+                    "label": "Release channel",
+                    "default": "stable",
+                    "required": False,
+                },
+            ],
+            "nodes": [
+                _node(
+                    "trigger",
+                    "trigger",
+                    80,
+                    200,
+                    {"label": "Start", "description": "Ship a release"},
+                ),
+                _node(
+                    "package",
+                    "package_artifact",
+                    340,
+                    200,
+                    {
+                        "label": "Package artifact",
+                        "target": "{{target}}",
+                        "source_dir": "{{source_dir}}",
+                        "channel": "{{channel}}",
+                        "secret_scan": True,
+                    },
+                ),
+                _node(
+                    "verify",
+                    "verify_checksum",
+                    600,
+                    200,
+                    {"label": "Verify checksum", "release_id": "{{release_id}}"},
+                ),
+                _node(
+                    "deploy",
+                    "deploy_release",
+                    860,
+                    200,
+                    {
+                        "label": "Deploy release",
+                        "target": "{{target}}",
+                        "release_id": "{{release_id}}",
+                        "channel": "{{channel}}",
+                        "retry": {"attempts": 2, "base_delay": 3},
+                    },
+                ),
+                _node(
+                    "done",
+                    "note",
+                    1120,
+                    200,
+                    {"label": "Done", "text": "Release is live and health-verified."},
+                ),
+            ],
+            "edges": [
+                _edge("e1", "trigger", "package"),
+                _edge("e2", "package", "verify"),
+                _edge("e3", "verify", "deploy"),
+                _edge("e4", "deploy", "done"),
+            ],
+        },
+        {
             "id": "static-site",
             "name": "Deploy a static site",
             "description": "Upload a local archive, extract it into the web root, and reload Nginx.",

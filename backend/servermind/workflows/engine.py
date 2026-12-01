@@ -169,6 +169,7 @@ class WorkflowEngine:
         audit: AuditService,
         settings: SettingsService,
         artifacts_dir: Path | None = None,
+        deployments: Any | None = None,
     ) -> None:
         self.runtime = runtime
         self.uploads = uploads
@@ -177,6 +178,7 @@ class WorkflowEngine:
         self.audit = audit
         self.settings = settings
         self.artifacts_dir = artifacts_dir or (Path.home() / ".servermind" / "workflow-artifacts")
+        self.deployments = deployments
         self.secret_resolver: Callable[[str], str | None] | None = None
         self.http_auth_resolver: Callable[[str], dict[str, str]] | None = None
         self.pool_resolver: Callable[[str], list[dict[str, Any]]] | None = None
@@ -1139,9 +1141,187 @@ class WorkflowEngine:
                 "exit_code": 0,
                 "command_text": "",
             }
+        if node_type in {
+            "deploy_release",
+            "package_artifact",
+            "verify_checksum",
+            "stage_release",
+            "service_reload",
+            "health_check",
+            "switch_current",
+            "rollback_release",
+            "prune_releases",
+        }:
+            return await self._run_deployment_node(
+                node=node,
+                data=data,
+                variables=variables,
+                dry_run=dry_run,
+            )
         return {
             "status": "skipped",
             "output": f"Unsupported node type: {node_type}",
+            "exit_code": 0,
+            "command_text": "",
+        }
+
+    async def _run_deployment_node(
+        self,
+        *,
+        node: dict[str, Any],
+        data: dict[str, Any],
+        variables: dict[str, Any],
+        dry_run: bool,
+    ) -> dict[str, Any]:
+        if self.deployments is None:
+            raise RuntimeError("Deployment nodes are not available in this runtime")
+        node_type = node["type"]
+
+        def value(key: str, default: str = "") -> str:
+            return interpolate(
+                str(data.get(key, default) or default), variables, self.secret_resolver
+            ).strip()
+
+        target = value("target") or value("target_id")
+        release_id = value("release_id")
+        if dry_run and node_type in {
+            "deploy_release",
+            "stage_release",
+            "switch_current",
+            "service_reload",
+            "rollback_release",
+            "prune_releases",
+        }:
+            return _mocked(
+                f"Would run {node_type} for {target or 'workflow target'}",
+                f"{node_type} {target}",
+            )
+        if node_type == "package_artifact":
+            source = value("source_dir")
+            if not source:
+                raise ValueError("package_artifact requires source_dir")
+            result = self.deployments.build_release(
+                {
+                    "target_id": target or None,
+                    "app_name": value("app_name") or None,
+                    "source_dir": source,
+                    "channel": value("channel") or None,
+                    "notes": value("notes") or None,
+                    "build_command": value("build_command") or None,
+                    "build_output_dir": value("build_output_dir") or None,
+                    "workflow_execution_id": None,
+                    "secret_scan": bool(data.get("secret_scan", True)),
+                },
+                actor="workflow",
+            )
+            return {
+                "status": "success",
+                "output": f"Built release {result['release_id']}",
+                "exit_code": 0,
+                "command_text": "package artifact",
+                "outputs": {
+                    "release_id": result["release_id"],
+                    "artifact_sha256": result["artifact_sha256"],
+                    "artifact_bytes": result["artifact_bytes"],
+                },
+            }
+        if not target and node_type not in {"verify_checksum"}:
+            raise ValueError(f"{node_type} requires a target")
+        if node_type == "deploy_release":
+            if not release_id:
+                raise ValueError("deploy_release requires release_id")
+            run = self.deployments.start_deployment(
+                target_id=target,
+                release_id=release_id,
+                channel=value("channel") or None,
+                trigger="workflow",
+                actor_type="OPERATOR",
+                actor_name="workflow",
+                wait=True,
+            )
+            ok = run.get("status") == "SUCCEEDED"
+            return {
+                "status": "success" if ok else "failed",
+                "output": (
+                    f"Deployment {run.get('status')} in {run.get('duration_ms', 0)} ms"
+                ),
+                "error": None if ok else run.get("error"),
+                "exit_code": 0 if ok else 1,
+                "command_text": f"deploy {release_id} -> {target}",
+                "outputs": {"run_id": run.get("id"), "status": run.get("status")},
+            }
+        if node_type == "verify_checksum":
+            result = self.deployments.verify_release(release_id)
+            return {
+                "status": "success",
+                "output": f"Checksum verified: {result['sha256']}",
+                "exit_code": 0,
+                "command_text": f"verify {release_id}",
+                "outputs": result,
+            }
+        if node_type == "stage_release":
+            result = self.deployments.stage_release_only(target, release_id, actor="workflow")
+            return {
+                "status": "success",
+                "output": f"Staged {release_id} at {result['staging_path']}",
+                "exit_code": 0,
+                "command_text": f"stage {release_id}",
+                "outputs": result,
+            }
+        if node_type == "switch_current":
+            result = self.deployments.switch_only(target, release_id, actor="workflow")
+            return {
+                "status": "success",
+                "output": f"current -> {result['release_id']}",
+                "exit_code": 0,
+                "command_text": f"switch {release_id}",
+                "outputs": result,
+            }
+        if node_type == "service_reload":
+            result = self.deployments.reload_target(target)
+            return {
+                "status": "success" if result.get("ok") else "failed",
+                "output": result.get("output") or "Service reloaded",
+                "error": None if result.get("ok") else result.get("output"),
+                "exit_code": 0 if result.get("ok") else 1,
+                "command_text": f"reload {target}",
+                "outputs": result,
+            }
+        if node_type == "health_check":
+            result = self.deployments.health_target(target, release_id=release_id or None)
+            return {
+                "status": "success" if result.get("ok") else "failed",
+                "output": json.dumps(result, default=str)[:20_000],
+                "error": None if result.get("ok") else "Health gate failed",
+                "exit_code": 0 if result.get("ok") else 1,
+                "command_text": f"health {target}",
+                "outputs": result,
+            }
+        if node_type == "rollback_release":
+            run = self.deployments.rollback(
+                target, release_id=release_id or None, actor="workflow"
+            )
+            ok = run.get("status") == "SUCCEEDED"
+            return {
+                "status": "success" if ok else "failed",
+                "output": f"Rollback {run.get('status')}",
+                "error": None if ok else run.get("error"),
+                "exit_code": 0 if ok else 1,
+                "command_text": f"rollback {target}",
+                "outputs": {"run_id": run.get("id"), "status": run.get("status")},
+            }
+        if node_type == "prune_releases":
+            result = self.deployments.prune_target(target, actor="workflow")
+            return {
+                "status": "success",
+                "output": f"Pruned {len(result.get('removed', []))} release(s)",
+                "exit_code": 0,
+                "command_text": f"prune {target}",
+                "outputs": result,
+            }
+        return {
+            "status": "skipped",
+            "output": f"Unsupported deployment node: {node_type}",
             "exit_code": 0,
             "command_text": "",
         }

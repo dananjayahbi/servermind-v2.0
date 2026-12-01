@@ -19,6 +19,17 @@ import type {
   CorrelationResult,
   CostAttribution,
   DecommissionJob,
+  DeploymentApproval,
+  DeploymentChannel,
+  DeploymentLock,
+  DeploymentOverview,
+  DeploymentPreset,
+  DeploymentRelease,
+  DeploymentRollout,
+  DeploymentRun,
+  DeploymentSchedule,
+  DeploymentTarget,
+  DeploymentWebhook,
   DesiredState,
   DiscoveryJob,
   FleetHealth,
@@ -136,6 +147,24 @@ export const qk = {
   auditIntegrity: ["observability", "audit-integrity"] as const,
   forecast: (horizon: number) => ["observability", "forecast", horizon] as const,
   playback: (id: string) => ["observability", "playback", id] as const,
+  deploymentsOverview: ["deployments", "overview"] as const,
+  deploymentTargets: (includeArchived: boolean) =>
+    ["deployments", "targets", includeArchived] as const,
+  deploymentTarget: (id: string) => ["deployments", "targets", id] as const,
+  deploymentChannels: (id: string) => ["deployments", "targets", id, "channels"] as const,
+  deploymentPresets: ["deployments", "presets"] as const,
+  deploymentReleases: (targetId?: string) =>
+    ["deployments", "releases", targetId ?? "all"] as const,
+  deploymentRelease: (id: string) => ["deployments", "releases", "detail", id] as const,
+  deploymentRuns: (targetId?: string) => ["deployments", "runs", targetId ?? "all"] as const,
+  deploymentRun: (id: string) => ["deployments", "runs", "detail", id] as const,
+  deploymentApprovals: (status?: string) =>
+    ["deployments", "approvals", status ?? "all"] as const,
+  deploymentLocks: ["deployments", "locks"] as const,
+  deploymentSchedules: ["deployments", "schedules"] as const,
+  deploymentRollouts: ["deployments", "rollouts"] as const,
+  deploymentRollout: (id: string) => ["deployments", "rollouts", id] as const,
+  deploymentWebhooks: ["deployments", "webhooks"] as const,
 };
 
 export function useHealth() {
@@ -740,5 +769,147 @@ export function useRecordingPlayback(recordingId?: string) {
     queryFn: () =>
       apiGet<RecordingPlayback>(`/api/v1/observability/recordings/${recordingId}/playback`),
     enabled: Boolean(recordingId),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Deployments
+// ---------------------------------------------------------------------------
+
+export function useDeploymentOverview() {
+  return useQuery({
+    queryKey: qk.deploymentsOverview,
+    queryFn: () => apiGet<DeploymentOverview>("/api/v1/deployments/overview"),
+    refetchInterval: 15000,
+  });
+}
+
+export function useDeploymentTargets(includeArchived = false) {
+  return useQuery({
+    queryKey: qk.deploymentTargets(includeArchived),
+    queryFn: () =>
+      apiGet<DeploymentTarget[]>(
+        `/api/v1/deployments/targets?include_archived=${includeArchived ? "true" : "false"}`,
+      ),
+    refetchInterval: 20000,
+  });
+}
+
+export function useDeploymentTarget(id?: string) {
+  return useQuery({
+    queryKey: qk.deploymentTarget(id ?? "none"),
+    queryFn: () => apiGet<DeploymentTarget>(`/api/v1/deployments/targets/${id}`),
+    enabled: Boolean(id),
+  });
+}
+
+export function useDeploymentChannels(targetId?: string) {
+  return useQuery({
+    queryKey: qk.deploymentChannels(targetId ?? "none"),
+    queryFn: () => apiGet<DeploymentChannel[]>(`/api/v1/deployments/targets/${targetId}/channels`),
+    enabled: Boolean(targetId),
+  });
+}
+
+export function useDeploymentPresets() {
+  return useQuery({
+    queryKey: qk.deploymentPresets,
+    queryFn: () => apiGet<DeploymentPreset[]>("/api/v1/deployments/presets"),
+    staleTime: 60000,
+  });
+}
+
+export function useDeploymentReleases(targetId?: string) {
+  return useQuery({
+    queryKey: qk.deploymentReleases(targetId),
+    queryFn: () =>
+      apiGet<DeploymentRelease[]>(
+        `/api/v1/deployments/releases?limit=100${targetId ? `&target_id=${targetId}` : ""}`,
+      ),
+    refetchInterval: 20000,
+  });
+}
+
+export function useDeploymentRelease(releaseId?: string) {
+  return useQuery({
+    queryKey: qk.deploymentRelease(releaseId ?? "none"),
+    queryFn: () => apiGet<DeploymentRelease>(`/api/v1/deployments/releases/${releaseId}`),
+    enabled: Boolean(releaseId),
+  });
+}
+
+export function useDeploymentRuns(targetId?: string) {
+  return useQuery({
+    queryKey: qk.deploymentRuns(targetId),
+    queryFn: () =>
+      apiGet<DeploymentRun[]>(
+        `/api/v1/deployments/runs?limit=100${targetId ? `&target_id=${targetId}` : ""}`,
+      ),
+    refetchInterval: 8000,
+  });
+}
+
+export function useDeploymentRun(runId?: string) {
+  return useQuery({
+    queryKey: qk.deploymentRun(runId ?? "none"),
+    queryFn: () => apiGet<DeploymentRun>(`/api/v1/deployments/runs/${runId}`),
+    enabled: Boolean(runId),
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      return status && ["SUCCEEDED", "FAILED", "ROLLED_BACK", "CANCELLED"].includes(status)
+        ? false
+        : 2500;
+    },
+  });
+}
+
+export function useDeploymentApprovals(status?: string) {
+  return useQuery({
+    queryKey: qk.deploymentApprovals(status),
+    queryFn: () =>
+      apiGet<DeploymentApproval[]>(
+        `/api/v1/deployments/approvals${status ? `?status=${status}` : ""}`,
+      ),
+    refetchInterval: 10000,
+  });
+}
+
+export function useDeploymentLocks() {
+  return useQuery({
+    queryKey: qk.deploymentLocks,
+    queryFn: () => apiGet<DeploymentLock[]>("/api/v1/deployments/locks"),
+    refetchInterval: 20000,
+  });
+}
+
+export function useDeploymentSchedules() {
+  return useQuery({
+    queryKey: qk.deploymentSchedules,
+    queryFn: () => apiGet<DeploymentSchedule[]>("/api/v1/deployments/schedules"),
+    refetchInterval: 30000,
+  });
+}
+
+export function useDeploymentRollouts() {
+  return useQuery({
+    queryKey: qk.deploymentRollouts,
+    queryFn: () => apiGet<DeploymentRollout[]>("/api/v1/deployments/rollouts"),
+    refetchInterval: 10000,
+  });
+}
+
+export function useDeploymentRollout(id?: string) {
+  return useQuery({
+    queryKey: qk.deploymentRollout(id ?? "none"),
+    queryFn: () => apiGet<DeploymentRollout>(`/api/v1/deployments/rollouts/${id}`),
+    enabled: Boolean(id),
+    refetchInterval: 5000,
+  });
+}
+
+export function useDeploymentWebhooks() {
+  return useQuery({
+    queryKey: qk.deploymentWebhooks,
+    queryFn: () => apiGet<DeploymentWebhook[]>("/api/v1/deployments/webhooks"),
   });
 }

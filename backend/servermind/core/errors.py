@@ -339,3 +339,94 @@ class CredentialExpiredError(ForbiddenError):
 
 class FleetConflictError(ConflictError):
     code = "FLEET_CONFLICT"
+
+
+# ---------------------------------------------------------------------------
+# Deployment and release engineering
+# ---------------------------------------------------------------------------
+
+
+class DeploymentError(AppError):
+    code = "DEPLOYMENT_FAILED"
+
+
+class DeploymentDisabledError(ForbiddenError):
+    code = "DEPLOYMENT_DISABLED"
+
+
+class DeploymentTargetNotFoundError(NotFoundError):
+    code = "DEPLOYMENT_TARGET_NOT_FOUND"
+
+
+class DeploymentTargetConflictError(ConflictError):
+    code = "DEPLOYMENT_TARGET_CONFLICT"
+
+
+class ReleaseNotFoundError(NotFoundError):
+    code = "RELEASE_NOT_FOUND"
+
+
+class ReleaseImmutableError(ConflictError):
+    code = "RELEASE_IMMUTABLE"
+
+
+class ReleaseIntegrityError(ConflictError):
+    code = "RELEASE_INTEGRITY_FAILED"
+
+
+class DeploymentLockedError(ConflictError):
+    code = "DEPLOYMENT_LOCKED"
+
+
+class DeploymentFrozenError(ForbiddenError):
+    code = "DEPLOYMENT_FROZEN"
+
+
+class DeploymentPinnedError(ConflictError):
+    code = "DEPLOYMENT_PINNED"
+
+
+class DeploymentApprovalRequiredError(AppError):
+    code = "DEPLOYMENT_APPROVAL_REQUIRED"
+    status_code = 428
+
+
+class DeploymentApprovalNotFoundError(NotFoundError):
+    code = "DEPLOYMENT_APPROVAL_NOT_FOUND"
+
+
+class DeploymentApprovalRejectedError(ForbiddenError):
+    code = "DEPLOYMENT_APPROVAL_REJECTED"
+
+
+class DeploymentUnsafeMigrationError(ConflictError):
+    code = "DEPLOYMENT_UNSAFE_MIGRATION"
+
+
+class DeploymentHealthError(AppError):
+    code = "DEPLOYMENT_HEALTH_FAILED"
+    status_code = 502
+
+
+class DeploymentCancelledError(ConflictError):
+    code = "DEPLOYMENT_CANCELLED"
+
+
+class DeploymentNotCancellableError(ConflictError):
+    code = "DEPLOYMENT_NOT_CANCELLABLE"
+
+
+class DeploymentDriftError(ConflictError):
+    code = "DEPLOYMENT_DRIFT_DETECTED"
+
+
+class DeploymentParityError(ConflictError):
+    code = "DEPLOYMENT_PARITY_FAILED"
+
+
+class DeploymentWebhookError(ForbiddenError):
+    code = "DEPLOYMENT_WEBHOOK_REJECTED"
+
+
+class DeploymentAgentNotAllowedError(ForbiddenError):
+    code = "DEPLOYMENT_AGENT_NOT_ALLOWED"

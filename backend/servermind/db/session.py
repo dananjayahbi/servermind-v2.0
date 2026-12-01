@@ -26,7 +26,7 @@ _engine: Engine | None = None
 _session_factory: sessionmaker[Session] | None = None
 _lock = threading.Lock()
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 
 def _pragma(connection: Any) -> None:
@@ -284,6 +284,25 @@ def _migrate_observability_indexes(engine: Engine) -> None:
         )
 
 
+def _migrate_deployment_indexes(engine: Engine) -> None:
+    """Keep one active mutation lock per target on upgraded databases."""
+    with engine.begin() as conn:
+        tables = {
+            row[0]
+            for row in conn.execute(
+                text("SELECT name FROM sqlite_master WHERE type = 'table'")
+            ).fetchall()
+        }
+        if "deployment_locks" not in tables:
+            return
+        conn.execute(
+            text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_active_deployment_lock "
+                "ON deployment_locks (target_id) WHERE status = 'ACTIVE'"
+            )
+        )
+
+
 def init_database(paths: Paths, *, seed: bool = True) -> int:
     """Create tables, apply migrations, and optionally seed defaults."""
     paths.ensure()
@@ -299,6 +318,7 @@ def init_database(paths: Paths, *, seed: bool = True) -> int:
         _add_missing_columns(engine)
         _migrate_lease_indexes(engine)
         _migrate_observability_indexes(engine)
+        _migrate_deployment_indexes(engine)
         _set_user_version(engine, SCHEMA_VERSION)
 
     if seed:

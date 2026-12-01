@@ -29,6 +29,7 @@ Local-first SSH control plane for AI agents, with an operator console, universal
 - Operate a live terminal, upload files, open tunnels, inspect host statistics, and run visual workflows.
 - Workflow automation: parallel DAG branches, loops and pool loops, sub-workflows, retries, timeouts, compensation, checkpoints, replay, approvals, pause/resume/step, typed inputs/outputs, runtime secrets, webhook/cron/file triggers, versions, dry runs, snippets, execution diff, and per-run limits.
 - Observability: traces and waterfalls, correlation search, incident timelines, SLO error budgets, anomaly detection, cost attribution, latency histograms, contention dashboards, saved searches, session playback, hash-chained audit with anchors, Prometheus, OTLP, and SIEM export, and capacity forecasting.
+- Deployment and release engineering: native zero-downtime pipelines with immutable signed artifacts, target policies, atomic symlink switches, health-gated promotion and automatic rollback, canary and parallel rollouts, approvals, migration planning, release diffs, drift and parity checks, scheduled windows, signed webhooks, and one-click rollback.
 - Every action is auditable and streamed to the console in real time.
 
 ## Development

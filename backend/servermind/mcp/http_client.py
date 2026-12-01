@@ -164,6 +164,25 @@ class HttpAgentOperations:
     async def run_workflow(self, **kwargs: Any) -> dict[str, Any]:
         return await self._call("run_workflow", **kwargs)
 
+    # Deployments -------------------------------------------------------
+    async def list_deploy_targets(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("list_deploy_targets", **kwargs)
+
+    async def preview_deployment(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("preview_deployment", **kwargs)
+
+    async def start_deployment(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("start_deployment", **kwargs)
+
+    async def get_deployment(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("get_deployment", **kwargs)
+
+    async def list_releases(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("list_releases", **kwargs)
+
+    async def rollback_deployment(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("rollback_deployment", **kwargs)
+
     # Commands ----------------------------------------------------------
     async def execute_command(self, **kwargs: Any) -> dict[str, Any]:
         return await self._call("execute_command", **kwargs)

@@ -172,3 +172,15 @@ Schema version 6 adds trace spans, service objectives, saved searches, alert del
 - Alert rules may carry chat, email, or webhook channels. Delivery attempts and failures are recorded so silent drops are visible.
 - SLO, anomaly, cost, latency, contention, and forecast views read the existing command, lease, metric, workflow, and audit tables instead of introducing a second telemetry store.
 
+## Deployment runtime
+
+Schema version 7 adds deployment targets, channels, releases, runs, steps, locks, approvals, schedules, rollouts, and webhooks.
+
+- The controller packages a local source tree into a deterministic archive, records a manifest, signs the checksum with a local HMAC key, and stores the artifact in the shared artifact store.
+- A run acquires one target lock, then executes the phase list: preflight, quality gate, build, package, transfer, verify, stage, dependencies, migrations, switch, reload, health, smoke suite, promote, prune, and notify.
+- Target operations live behind a small agent protocol. Production uses an SSH implementation; tests use a simulated target with the same semantics.
+- The switch is an atomic symlink replacement. A health failure restores the previous release and reloads it only when the migration plan is reversible; otherwise the run stops with an explicit escalation.
+- Release diffs compare file hashes, migrations, dependencies, and environment keys. The migration planner flags destructive patterns before the switch.
+- Schedules, rollouts, and signed webhooks start the same controller, so every trigger shares locks, approvals, audit, and event vocabulary.
+- The workflow engine exposes deployment nodes for package, verify, stage, switch, reload, health, deploy, rollback, and prune. A seeded zero-downtime template composes the common path.
+

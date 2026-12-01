@@ -106,3 +106,14 @@ This deletes profiles, agents, workflows, logs, and artifacts. Never do this on 
 - If alert deliveries fail, open **Observability ? Reliability** and send a test notification; the delivery history shows the exact channel error.
 - If the forecast says "not enough samples", lower `forecast_min_points` or wait for more metric snapshots.
 - If log tail fails, confirm the published server is connected and the unit, path, or container exists on the target.
+
+## Deployments
+
+- If a build fails, check the stack preset. Next.js and Node presets run a real install/build; point the target at a directory with the expected lockfile or override the build command.
+- If packaging reports a possible secret, remove the file from the artifact with an exclude pattern, or adjust the target secret patterns only after review.
+- If a deployment is `BLOCKED`, open **Deployments ? Approvals**. A two-person target needs two different operators.
+- If a deployment is `DEPLOYMENT_LOCKED`, wait for the active run or ask the operator to break a stale lock from **Schedules & rollout**. Locks expire on their TTL.
+- If health fails and the run says `ROLLED_BACK`, the previous release is live again. Inspect the health checks before retrying.
+- If the run stops with an unsafe migration, do not force a code rollback. Split the change into an expand release and a later contract release.
+- If drift is reported, compare the observed release with the declared current release, then test or redeploy the intended artifact.
+- If an agent cannot deploy, confirm the key profile is `deployer`, the target has agent deployment enabled, the grant list includes the agent when set, and the lease has the `deploy` capability.

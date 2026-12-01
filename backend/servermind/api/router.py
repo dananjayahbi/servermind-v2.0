@@ -12,6 +12,7 @@ from servermind.api.routes import (
     approvals,
     auth,
     connections,
+    deployments,
     fleet,
     health,
     leases,
@@ -45,6 +46,7 @@ api_router.include_router(uploads.router)
 api_router.include_router(tunnels.router)
 api_router.include_router(analytics.router)
 api_router.include_router(workflows.router)
+api_router.include_router(deployments.router)
 api_router.include_router(observability.router)
 api_router.include_router(agent.router)
 api_router.include_router(mcp_setup.router)

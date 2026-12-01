@@ -12,6 +12,7 @@ from typing import Any
 
 from servermind.core.errors import (
     ApprovalRequiredError,
+    DeploymentAgentNotAllowedError,
     ForbiddenError,
     RemotePathNotAllowedError,
     ValidationError,
@@ -85,6 +86,7 @@ class AgentOperations:
         fleet: Any | None = None,
         workflows: Any | None = None,
         observability: Any | None = None,
+        deployments: Any | None = None,
     ) -> None:
         self.agent = agent
         self.published = published
@@ -103,6 +105,7 @@ class AgentOperations:
         self.fleet = fleet
         self.workflows = workflows
         self.observability = observability
+        self.deployments = deployments
         self.policy = AgentPolicy(agent, settings)
 
     # ------------------------------------------------------------------
@@ -2245,6 +2248,213 @@ class AgentOperations:
                 "exit_code": result.get("exit_code"),
                 "truncated": bool(result.get("truncated")),
             },
+        )
+
+    # ------------------------------------------------------------------
+    # Deployments (DEP-01..DEP-24)
+    # ------------------------------------------------------------------
+    def _deploy_target(self, target_ref: str) -> dict[str, Any]:
+        if self.deployments is None:
+            raise ValidationError("Deployment tools are not available")
+        target = self.deployments.get_target(target_ref)
+        if target.get("archived"):
+            raise DeploymentAgentNotAllowedError("The deployment target is archived")
+        if not target.get("allow_agent_deploy"):
+            raise DeploymentAgentNotAllowedError(
+                "The operator has not enabled agent deployment for this target",
+                details={"target_id": target["id"]},
+            )
+        grants = target.get("agent_grants") or []
+        if grants and self.agent.id not in grants:
+            raise DeploymentAgentNotAllowedError(
+                "This agent is not granted deployment access to the target",
+                details={"target_id": target["id"]},
+            )
+        return target
+
+    def _deploy_lease(self, target: dict[str, Any]) -> dict[str, Any] | None:
+        if self.agent.id in (target.get("agent_grants") or []):
+            return None
+        published_id = target.get("published_server_id")
+        if not published_id:
+            return None
+        for lease in self.leases.list(status="ACTIVE", agent_id=self.agent.id):
+            if (
+                lease.get("published_server_id") == published_id
+                and "deploy" in (lease.get("capabilities") or [])
+            ):
+                return lease
+        raise DeploymentAgentNotAllowedError(
+            "Deploying requires an active lease with the deploy capability on this target",
+            details={"published_server_id": published_id},
+        )
+
+    async def list_deploy_targets(self) -> dict[str, Any]:
+        self._tool("list_deploy_targets")
+        self._scope("deploy:read")
+        if self.deployments is None:
+            raise ValidationError("Deployment tools are not available")
+        targets = []
+        for target in self.deployments.list_targets():
+            grants = target.get("agent_grants") or []
+            if target.get("allow_agent_deploy") and (not grants or self.agent.id in grants):
+                targets.append(
+                    {
+                        "id": target["id"],
+                        "name": target["name"],
+                        "app_name": target["app_name"],
+                        "environment": target["environment"],
+                        "stack": target["stack"],
+                        "strategy": target["strategy"],
+                        "channel": target["default_channel"],
+                        "current_release_id": target.get("current_release_id"),
+                        "previous_release_id": target.get("previous_release_id"),
+                        "health_url": target.get("health_url"),
+                        "frozen": target.get("frozen"),
+                        "requires_approval": target.get("requires_approval"),
+                        "allow_agent_deploy": True,
+                    }
+                )
+        return self._finish("list_deploy_targets", {"targets": targets})
+
+    async def preview_deployment(
+        self,
+        *,
+        target: str,
+        release_id: str,
+        channel: str | None = None,
+    ) -> dict[str, Any]:
+        self._tool("preview_deployment")
+        self._scope("deploy:read")
+        target_data = self._deploy_target(target)
+        preview = await asyncio.to_thread(
+            self.deployments.preview_deployment,
+            target_id=target_data["id"],
+            release_id=release_id,
+            channel=channel,
+        )
+        return self._finish("preview_deployment", preview)
+
+    async def start_deployment(
+        self,
+        *,
+        target: str,
+        release_id: str,
+        channel: str | None = None,
+        dry_run: bool = False,
+        approval_id: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        self._tool("start_deployment")
+        self._scope("deploy:execute")
+        target_data = self._deploy_target(target)
+        self._deploy_lease(target_data)
+
+        async def action() -> dict[str, Any]:
+            run = await asyncio.to_thread(
+                self.deployments.start_deployment,
+                target_id=target_data["id"],
+                release_id=release_id,
+                channel=channel,
+                trigger="mcp",
+                actor_type="AGENT",
+                actor_name=self.agent.name,
+                agent_id=self.agent.id,
+                approval_id=approval_id,
+                dry_run=dry_run,
+            )
+            return self._finish(
+                "start_deployment",
+                {
+                    "run": run,
+                    "correlation_id": run.get("correlation_id"),
+                    "status": run.get("status"),
+                    "phase": run.get("phase"),
+                },
+            )
+
+        return await self._idempotent(
+            "start_deployment",
+            idempotency_key,
+            {
+                "target": target_data["id"],
+                "release_id": release_id,
+                "channel": channel,
+                "dry_run": dry_run,
+            },
+            action,
+        )
+
+    async def get_deployment(self, *, run_id: str) -> dict[str, Any]:
+        self._tool("get_deployment")
+        self._scope("deploy:read")
+        run = await asyncio.to_thread(self.deployments.get_run, run_id)
+        target = run.get("target") or {}
+        grants = target.get("agent_grants") or []
+        if target.get("allow_agent_deploy") is not True or (
+            grants and self.agent.id not in grants
+        ):
+            raise DeploymentAgentNotAllowedError(
+                "This agent is not granted access to that deployment target"
+            )
+        return self._finish(
+            "get_deployment",
+            {
+                "run": run,
+                "steps": run.get("steps", []),
+                "health": run.get("health") or {},
+                "error": run.get("error"),
+            },
+        )
+
+    async def list_releases(
+        self,
+        *,
+        target: str,
+        limit: int = 25,
+    ) -> dict[str, Any]:
+        self._tool("list_releases")
+        self._scope("deploy:read")
+        target_data = self._deploy_target(target)
+        releases = await asyncio.to_thread(
+            self.deployments.list_releases,
+            target_id=target_data["id"],
+            limit=max(1, min(100, limit)),
+        )
+        return self._finish("list_releases", {"releases": releases})
+
+    async def rollback_deployment(
+        self,
+        *,
+        target: str,
+        release_id: str | None = None,
+        channel: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        self._tool("rollback_deployment")
+        self._scope("deploy:execute")
+        target_data = self._deploy_target(target)
+        self._deploy_lease(target_data)
+
+        async def action() -> dict[str, Any]:
+            run = await asyncio.to_thread(
+                self.deployments.rollback,
+                target_data["id"],
+                release_id=release_id,
+                channel=channel,
+                actor=self.agent.name,
+                force=False,
+            )
+            return self._finish(
+                "rollback_deployment",
+                {"run": run, "status": run.get("status"), "release_id": run.get("release_id")},
+            )
+
+        return await self._idempotent(
+            "rollback_deployment",
+            idempotency_key,
+            {"target": target_data["id"], "release_id": release_id, "channel": channel},
+            action,
         )
 
     async def list_gateways(self) -> dict[str, Any]:

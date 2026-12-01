@@ -15,6 +15,7 @@ import {
   Plus,
   Radar,
   RefreshCw,
+  Rocket,
   RotateCcw,
   Save,
   Server,
@@ -768,6 +769,56 @@ export default function SettingsPage() {
                 </div>
                 <Switch checked={form.audit_chain_enabled} onCheckedChange={(value) => set("audit_chain_enabled", value)} />
               </div>
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader icon={<Rocket size={15} />} title="Deployments" subtitle="Native zero-downtime delivery defaults" />
+            <CardBody className="grid gap-4 pt-4 sm:grid-cols-2">
+              <div className="flex items-center justify-between rounded-xl border border-line bg-surface-muted/60 px-3.5 py-3 sm:col-span-2">
+                <div>
+                  <p className="text-[11.5px] font-semibold text-ink">Enable deployment pipelines</p>
+                  <p className="text-[9.5px] text-muted">Local build, signed artifact, atomic switch, health gate, rollback</p>
+                </div>
+                <Switch checked={form.deployment_enabled} onCheckedChange={(value) => set("deployment_enabled", value)} />
+              </div>
+              <Field label="Default retention count">
+                <Input type="number" value={form.deployment_default_retention} onChange={(event) => set("deployment_default_retention", Number(event.target.value))} />
+              </Field>
+              <Field label="Lock TTL (sec)">
+                <Input type="number" value={form.deployment_lock_ttl_sec} onChange={(event) => set("deployment_lock_ttl_sec", Number(event.target.value))} />
+              </Field>
+              <Field label="Health timeout (sec)">
+                <Input type="number" value={form.deployment_health_timeout_sec} onChange={(event) => set("deployment_health_timeout_sec", Number(event.target.value))} />
+              </Field>
+              <Field label="Health retries">
+                <Input type="number" value={form.deployment_health_retries} onChange={(event) => set("deployment_health_retries", Number(event.target.value))} />
+              </Field>
+              <Field label="Health interval (sec)">
+                <Input type="number" value={form.deployment_health_interval_sec} onChange={(event) => set("deployment_health_interval_sec", Number(event.target.value))} />
+              </Field>
+              <Field label="Smoke timeout (sec)">
+                <Input type="number" value={form.deployment_smoke_timeout_sec} onChange={(event) => set("deployment_smoke_timeout_sec", Number(event.target.value))} />
+              </Field>
+              <Field label="Build root" hint="blank uses the data directory">
+                <Input value={form.deployment_build_root} onChange={(event) => set("deployment_build_root", event.target.value)} />
+              </Field>
+              <Field label="Schedule timezone">
+                <Input value={form.deployment_schedule_timezone} onChange={(event) => set("deployment_schedule_timezone", event.target.value)} />
+              </Field>
+              {[
+                ["deployment_secret_scan_enabled", "Scan artifacts for secrets"],
+                ["deployment_build_cache_enabled", "Reuse the dependency build cache"],
+                ["deployment_notify_on_start", "Notify on deploy start"],
+                ["deployment_notify_on_failure", "Notify on failure or rollback"],
+                ["deployment_agent_execute_default", "Allow agent deploys by default"],
+                ["deployment_allow_force_rollback", "Allow forced rollback past unsafe migrations"],
+              ].map(([key, label]) => (
+                <div key={key} className="flex items-center justify-between rounded-xl border border-line bg-surface-muted/60 px-3.5 py-3 sm:col-span-2">
+                  <p className="text-[11.5px] font-semibold text-ink">{label}</p>
+                  <Switch checked={Boolean(form[key as keyof AppSettings])} onCheckedChange={(value) => set(key as keyof AppSettings, value)} />
+                </div>
+              ))}
             </CardBody>
           </Card>
 

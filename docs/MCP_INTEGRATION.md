@@ -127,6 +127,19 @@ Call `get_capabilities` first. It returns the profile, scopes, allowed tools, li
 
 Trace tools need the `observability:read` scope. `tail_server_logs` needs `logs:read` plus a lease with the `observe` capability.
 
+### Deployments
+
+| Tool | Purpose |
+|---|---|
+| `list_deploy_targets` | Targets the operator has enabled for agent deployment |
+| `preview_deployment` | Validate a release and show the phases without executing |
+| `start_deployment` | Start a deploy on a granted target with a deploy-capable lease |
+| `get_deployment` | Read phase status, health results, and failure reasons |
+| `list_releases` | Retained releases and their manifests |
+| `rollback_deployment` | Restore a retained release under the same guards |
+
+Deployment reads require `deploy:read`; start and rollback require `deploy:execute`. The target must have `allow_agent_deploy` enabled, the agent must be in the target grant list when one is set, and a published target also requires an active lease with the `deploy` capability. Agents cannot create or archive targets, force a rollback, break a lock, or approve their own deployment.
+
 ## Safety controls
 
 ### Dry run
