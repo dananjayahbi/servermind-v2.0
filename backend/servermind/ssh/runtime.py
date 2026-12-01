@@ -58,6 +58,7 @@ class SSHConnection:
         self.state = "DISCONNECTED"
         self.client: paramiko.SSHClient | None = None
         self.error: str | None = None
+        self.error_details: dict[str, Any] | None = None
         self.connected_at: str | None = None
         self.last_keepalive_at: str | None = None
         self.last_command_at: str | None = None
@@ -84,6 +85,7 @@ class SSHConnection:
             if state == "CONNECTED":
                 self.connected_at = _iso()
                 self.error = None
+                self.error_details = None
                 self.reconnect_attempts = 0
         self.runtime._notify_state(self)
 
@@ -104,6 +106,7 @@ class SSHConnection:
             client = establish_connection(self.profile, self.runtime.known_hosts_path)
         except Exception as exc:
             logger.error("Connection %s failed: %s", self.id, exc)
+            self.error_details = getattr(exc, "details", None) if isinstance(getattr(exc, "details", None), dict) else None
             self._set_state("FAULT", error=str(exc))
             return
         with self._exec_lock:
@@ -305,6 +308,19 @@ class SSHConnection:
             try:
                 resolved = resolve_remote_home(sftp, path)
                 return file_ops.read_file(sftp, resolved, max_bytes=max_bytes)
+            finally:
+                sftp.close()
+
+    def sftp_download(self, remote_path: str, local_path: str) -> int:
+        client = self._require_connected()
+        target = Path(local_path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with self._exec_lock:
+            sftp = client.open_sftp()
+            try:
+                resolved = resolve_remote_home(sftp, remote_path)
+                sftp.get(resolved, str(target))
+                return target.stat().st_size
             finally:
                 sftp.close()
 

@@ -121,6 +121,12 @@ def test_v1_database_upgrade_adds_agent_and_tunnel_columns(tmp_path: Path):
         profile_columns = {
             row[1] for row in conn.execute("PRAGMA table_info(server_profiles)")
         }
+        workflow_columns = {
+            row[1] for row in conn.execute("PRAGMA table_info(workflows)")
+        }
+        execution_columns = {
+            row[1] for row in conn.execute("PRAGMA table_info(workflow_executions)")
+        }
         tables = {
             row[0]
             for row in conn.execute(
@@ -146,6 +152,54 @@ def test_v1_database_upgrade_adds_agent_and_tunnel_columns(tmp_path: Path):
         "lease_reservations",
         "lease_bundles",
         "server_pools",
+        "server_groups",
+        "server_runbooks",
+        "server_blueprints",
+        "topology_edges",
+        "inventory_snapshots",
+        "desired_states",
+        "metric_alert_rules",
+        "metric_alerts",
+        "ssh_certificates",
+        "host_key_records",
+        "address_records",
+        "discovery_jobs",
+        "fleet_imports",
+        "decommission_jobs",
+        "session_recordings",
+        "trace_spans",
+        "service_objectives",
+        "saved_searches",
+        "alert_deliveries",
+        "audit_anchors",
     } <= tables
     assert "server_class" in profile_columns
-    assert version == 3
+    assert {"environment", "bastion_profile_id", "agent_forwarding", "maintenance_mode"} <= profile_columns
+    assert {
+        "workflow_versions",
+        "workflow_triggers",
+        "workflow_secrets",
+        "workflow_http_auth",
+        "workflow_snippets",
+        "workflow_node_approvals",
+    } <= tables
+    assert {
+        "version",
+        "published",
+        "published_version",
+        "inputs",
+        "outputs",
+        "limits",
+        "concurrency_group",
+    } <= workflow_columns
+    assert {
+        "workflow_version",
+        "graph",
+        "checkpoint",
+        "outputs",
+        "artifacts",
+        "dry_run",
+        "mode",
+        "limits",
+    } <= execution_columns
+    assert version == 6

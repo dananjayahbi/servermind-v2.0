@@ -203,6 +203,8 @@ export default function LogsPage() {
                                 <div><p className="text-muted-soft">Timestamp</p><p className="font-mono text-ink">{formatDate(entry.timestamp)}</p></div>
                                 <div><p className="text-muted-soft">Correlation</p><p className="font-mono text-ink">{entry.correlation_id ?? "—"}</p></div>
                                 <div><p className="text-muted-soft">Connection</p><p className="font-mono text-ink">{entry.connection_id ?? "—"}</p></div>
+                                <div><p className="text-muted-soft">Server</p><p className="font-mono text-ink">{entry.published_server_id ?? "—"}</p></div>
+                                <div><p className="text-muted-soft">Chain</p><p className="font-mono text-[9.5px] text-ink">#{entry.seq ?? "—"} {entry.entry_hash ? `${entry.entry_hash.slice(0, 12)}…` : ""}</p></div>
                                 <div><p className="text-muted-soft">Agent</p><p className="font-mono text-ink">{entry.agent_id ?? "—"}</p></div>
                                 <div><p className="text-muted-soft">Lease</p><p className="font-mono text-ink">{entry.lease_id ?? "—"}</p></div>
                                 <div><p className="text-muted-soft">Server</p><p className="font-mono text-ink">{entry.published_server_id ?? "—"}</p></div>

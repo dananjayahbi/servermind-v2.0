@@ -26,7 +26,7 @@ _engine: Engine | None = None
 _session_factory: sessionmaker[Session] | None = None
 _lock = threading.Lock()
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 6
 
 
 def _pragma(connection: Any) -> None:
@@ -146,12 +146,51 @@ def _add_missing_columns(engine: Engine) -> None:
         ],
         "server_profiles": [
             ("server_class", "VARCHAR(32) NOT NULL DEFAULT 'unclassified'"),
+            ("environment", "VARCHAR(24) NOT NULL DEFAULT 'dev'"),
+            ("bastion_profile_id", "VARCHAR(36)"),
+            ("credential_expires_at", "DATETIME"),
+            ("credential_rotated_at", "DATETIME"),
+            ("certificate_path", "TEXT"),
+            ("certificate_expires_at", "DATETIME"),
+            ("agent_forwarding", "VARCHAR(24) NOT NULL DEFAULT 'disabled'"),
+            ("maintenance_mode", "BOOLEAN NOT NULL DEFAULT 0"),
+            ("maintenance_until", "DATETIME"),
+            ("maintenance_note", "TEXT"),
+            ("blueprint_id", "VARCHAR(36)"),
+            ("decommissioned_at", "DATETIME"),
         ],
         "tunnels": [
             ("owner_type", "VARCHAR(16) NOT NULL DEFAULT 'OPERATOR'"),
             ("agent_id", "VARCHAR(36)"),
             ("lease_id", "VARCHAR(36)"),
             ("auto_stop", "BOOLEAN NOT NULL DEFAULT 1"),
+        ],
+        "workflows": [
+            ("version", "INTEGER NOT NULL DEFAULT 1"),
+            ("published", "BOOLEAN NOT NULL DEFAULT 0"),
+            ("published_version", "INTEGER"),
+            ("inputs", "JSON NOT NULL DEFAULT '[]'"),
+            ("outputs", "JSON NOT NULL DEFAULT '{}'"),
+            ("limits", "JSON NOT NULL DEFAULT '{}'"),
+            ("concurrency_group", "VARCHAR(80)"),
+        ],
+        "workflow_executions": [
+            ("workflow_version", "INTEGER"),
+            ("graph", "JSON NOT NULL DEFAULT '{}'"),
+            ("checkpoint", "JSON NOT NULL DEFAULT '{}'"),
+            ("outputs", "JSON NOT NULL DEFAULT '{}'"),
+            ("artifacts", "JSON NOT NULL DEFAULT '[]'"),
+            ("trigger", "VARCHAR(40) NOT NULL DEFAULT 'manual'"),
+            ("dry_run", "BOOLEAN NOT NULL DEFAULT 0"),
+            ("mode", "VARCHAR(24) NOT NULL DEFAULT 'RUN'"),
+            ("parent_execution_id", "VARCHAR(36)"),
+            ("resumed_from", "VARCHAR(36)"),
+            ("pause_requested", "BOOLEAN NOT NULL DEFAULT 0"),
+            ("step_mode", "BOOLEAN NOT NULL DEFAULT 0"),
+            ("concurrency_group", "VARCHAR(80)"),
+            ("limits", "JSON NOT NULL DEFAULT '{}'"),
+            ("metrics", "JSON NOT NULL DEFAULT '{}'"),
+            ("compensations", "JSON NOT NULL DEFAULT '[]'"),
         ],
         "leases": [
             ("mode", "VARCHAR(24) NOT NULL DEFAULT 'EXCLUSIVE'"),
@@ -168,6 +207,14 @@ def _add_missing_columns(engine: Engine) -> None:
             ("checkpoint", "JSON NOT NULL DEFAULT '{}'"),
             ("heartbeat_at", "DATETIME"),
             ("grace_seconds", "INTEGER NOT NULL DEFAULT 30"),
+        ],
+        "audit_events": [
+            ("seq", "INTEGER"),
+            ("prev_hash", "VARCHAR(64)"),
+            ("entry_hash", "VARCHAR(64)"),
+        ],
+        "metric_alert_rules": [
+            ("channels", "JSON NOT NULL DEFAULT '[]'"),
         ],
     }
     with engine.begin() as conn:
@@ -218,6 +265,25 @@ def _migrate_lease_indexes(engine: Engine) -> None:
         )
 
 
+def _migrate_observability_indexes(engine: Engine) -> None:
+    """Add indexes that create_all cannot add to pre-existing tables."""
+    with engine.begin() as conn:
+        tables = {
+            row[0]
+            for row in conn.execute(
+                text("SELECT name FROM sqlite_master WHERE type = 'table'")
+            ).fetchall()
+        }
+        if "audit_events" not in tables:
+            return
+        conn.execute(
+            text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS ix_audit_seq "
+                "ON audit_events (seq)"
+            )
+        )
+
+
 def init_database(paths: Paths, *, seed: bool = True) -> int:
     """Create tables, apply migrations, and optionally seed defaults."""
     paths.ensure()
@@ -232,6 +298,7 @@ def init_database(paths: Paths, *, seed: bool = True) -> int:
     if current < SCHEMA_VERSION:
         _add_missing_columns(engine)
         _migrate_lease_indexes(engine)
+        _migrate_observability_indexes(engine)
         _set_user_version(engine, SCHEMA_VERSION)
 
     if seed:

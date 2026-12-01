@@ -150,3 +150,25 @@ Electron main
 ```
 
 See [ELECTRON.md](ELECTRON.md).
+
+## Fleet persistence
+
+Schema version 4 adds fleet tables: server groups, runbooks, blueprints, topology edges, inventory snapshots, desired states, metric alert rules and alerts, SSH certificate metadata, host-key records, address records, discovery jobs, import previews, decommission jobs, and session recordings. Server profiles gain environment, bastion, credential/certificate expiry, agent-forwarding, maintenance, and blueprint fields. All migrations are additive and idempotent.
+
+## Workflow runtime
+
+Schema version 5 extends workflows with versions, triggers, typed inputs and outputs, limits, and concurrency groups. Executions persist their graph snapshot, checkpoint, outputs, artifacts, compensations, dry-run mode, trigger, and resource limits. New tables cover workflow versions, triggers, runtime secrets, HTTP auth profiles, node snippets, and node approvals.
+
+The engine executes DAG levels in parallel, follows conditional edges, applies retries and timeouts, runs compensation in reverse order, pauses for approval nodes, writes checkpoints after each node, supports replay without side effects, and isolates each server-pool loop item. Workflow secrets are encrypted with the local secret box; only operator endpoints list names, never values.
+
+## Observability runtime
+
+Schema version 6 adds trace spans, service objectives, saved searches, alert deliveries, audit anchors, the audit hash chain, and alert rule channels.
+
+- HTTP and MCP requests create a root span through middleware. SSH commands and workflow nodes add child spans, sharing a trace through context variables. Spans are written by a background batch writer so a slow database never blocks a request.
+- A correlation context variable is set from `X-Correlation-Id` or a generated id, echoed on the response, and attached to audit entries and spans.
+- Audit entries are chained with SHA-256. The writer assigns a sequence and previous hash before persistence, and verification recomputes every link and compares operator anchors.
+- Prometheus metrics are computed on demand from the live tables. No external collector is required, but the OTLP JSON export can be shipped to one.
+- Alert rules may carry chat, email, or webhook channels. Delivery attempts and failures are recorded so silent drops are visible.
+- SLO, anomaly, cost, latency, contention, and forecast views read the existing command, lease, metric, workflow, and audit tables instead of introducing a second telemetry store.
+

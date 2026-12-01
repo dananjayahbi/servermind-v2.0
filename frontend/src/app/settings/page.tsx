@@ -13,6 +13,7 @@ import {
   Layers3,
   LockKeyhole,
   Plus,
+  Radar,
   RefreshCw,
   RotateCcw,
   Save,
@@ -473,6 +474,108 @@ export default function SettingsPage() {
           </Card>
 
           <Card>
+            <CardHeader icon={<Layers3 size={15} />} title="Fleet governance" subtitle="Discovery, trust, recording, and environment guards" />
+            <CardBody className="grid gap-4 pt-4 sm:grid-cols-2">
+              <div className="flex items-center justify-between rounded-xl border border-line bg-surface-muted/60 px-3.5 py-3 sm:col-span-2">
+                <div>
+                  <p className="text-[11.5px] font-semibold text-ink">Enable fleet management</p>
+                  <p className="text-[9.5px] text-muted">Imports, discovery, health, inventory, drift, certificates, and lifecycle.</p>
+                </div>
+                <Switch checked={form.fleet_enabled} onCheckedChange={(value) => set("fleet_enabled", value)} />
+              </div>
+              <Field label="Default environment">
+                <Select value={form.fleet_default_environment} onChange={(event) => set("fleet_default_environment", event.target.value)}>
+                  <option value="dev">Development</option>
+                  <option value="staging">Staging</option>
+                  <option value="prod">Production</option>
+                  <option value="lab">Lab</option>
+                </Select>
+              </Field>
+              <Field label="Import row limit">
+                <Input type="number" value={form.fleet_import_max_rows} onChange={(event) => set("fleet_import_max_rows", Number(event.target.value))} />
+              </Field>
+              <Field label="Discovery max hosts">
+                <Input type="number" value={form.fleet_discovery_max_hosts} onChange={(event) => set("fleet_discovery_max_hosts", Number(event.target.value))} />
+              </Field>
+              <Field label="Discovery timeout (ms)">
+                <Input type="number" value={form.fleet_discovery_timeout_ms} onChange={(event) => set("fleet_discovery_timeout_ms", Number(event.target.value))} />
+              </Field>
+              <Field label="Preflight timeout (s)">
+                <Input type="number" value={form.fleet_preflight_timeout_sec} onChange={(event) => set("fleet_preflight_timeout_sec", Number(event.target.value))} />
+              </Field>
+              <Field label="Credential warning (days)">
+                <Input type="number" value={form.fleet_credential_warn_days} onChange={(event) => set("fleet_credential_warn_days", Number(event.target.value))} />
+              </Field>
+              <Field label="Certificate warning (days)">
+                <Input type="number" value={form.fleet_certificate_warn_days} onChange={(event) => set("fleet_certificate_warn_days", Number(event.target.value))} />
+              </Field>
+              <Field label="Certificate default TTL (s)">
+                <Input type="number" value={form.fleet_certificate_default_ttl_sec} onChange={(event) => set("fleet_certificate_default_ttl_sec", Number(event.target.value))} />
+              </Field>
+              <Field label="SSH CA key path" hint="leave blank to disable issuance" className="sm:col-span-2">
+                <Input value={form.fleet_ssh_ca_key_path} onChange={(event) => set("fleet_ssh_ca_key_path", event.target.value)} placeholder="C:\\keys\\servermind-ca" />
+              </Field>
+              <Field label="Metrics interval (s)">
+                <Input type="number" value={form.fleet_metrics_interval_sec} onChange={(event) => set("fleet_metrics_interval_sec", Number(event.target.value))} />
+              </Field>
+              <Field label="Address check interval (s)">
+                <Input type="number" value={form.fleet_address_check_interval_sec} onChange={(event) => set("fleet_address_check_interval_sec", Number(event.target.value))} />
+              </Field>
+              <Field label="Recording entry limit">
+                <Input type="number" value={form.fleet_session_recording_max_entries} onChange={(event) => set("fleet_session_recording_max_entries", Number(event.target.value))} />
+              </Field>
+              <Field label="Runbook max characters">
+                <Input type="number" value={form.fleet_runbook_max_chars} onChange={(event) => set("fleet_runbook_max_chars", Number(event.target.value))} />
+              </Field>
+              {([
+                ["fleet_discovery_private_only", "Discovery private ranges only"],
+                ["fleet_session_recording", "Record command sessions"],
+                ["fleet_agent_forwarding_allowed", "Allow agent forwarding"],
+                ["fleet_blueprint_apply_requires_approval", "Require blueprint confirmation"],
+                ["fleet_metrics_enabled", "Scheduled metric snapshots"],
+                ["fleet_alerts_enabled", "Evaluate metric alerts"],
+              ] as const).map(([key, label]) => (
+                <div key={key} className="flex items-center justify-between rounded-xl border border-line bg-surface-muted/60 px-3.5 py-3">
+                  <p className="text-[11px] font-semibold text-ink">{label}</p>
+                  <Switch checked={Boolean(form[key])} onCheckedChange={(value) => set(key, value as never)} />
+                </div>
+              ))}
+              <div className="sm:col-span-2">
+                <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.16em] text-coral-600">Environment guards</p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {(["prod", "staging", "dev", "lab"] as const).map((env) => {
+                    const guard = form.fleet_environment_guards?.[env] ?? { require_approval: false, allowed_profiles: [], blocked_actions: [] };
+                    return (
+                      <div key={env} className="flex items-center justify-between rounded-xl border border-line bg-surface-muted/60 px-3.5 py-2.5">
+                        <div>
+                          <p className="text-[11px] font-semibold capitalize text-ink">{env}</p>
+                          <p className="text-[9.5px] text-muted">Agent changes require approval</p>
+                        </div>
+                        <Switch
+                          checked={guard.require_approval}
+                          onCheckedChange={(value) =>
+                            setForm((current) =>
+                              current
+                                ? {
+                                    ...current,
+                                    fleet_environment_guards: {
+                                      ...current.fleet_environment_guards,
+                                      [env]: { ...guard, require_approval: value },
+                                    },
+                                  }
+                                : current,
+                            )
+                          }
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </CardBody>
+          </Card>
+
+          <Card>
             <CardHeader icon={<Layers3 size={15} />} title="TTL classes" subtitle="Shorter in production, longer in the lab" />
             <CardBody className="space-y-3 pt-4">
               <p className="text-[10.5px] leading-relaxed text-muted">
@@ -598,6 +701,73 @@ export default function SettingsPage() {
               <Field label="Artifacts (days)">
                 <Input type="number" value={form.artifact_retention_days} onChange={(event) => set("artifact_retention_days", Number(event.target.value))} />
               </Field>
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader icon={<Radar size={15} />} title="Observability" subtitle="Tracing, Prometheus, alerting, and forecasting" />
+            <CardBody className="grid gap-4 pt-4 sm:grid-cols-2">
+              <div className="flex items-center justify-between rounded-xl border border-line bg-surface-muted/60 px-3.5 py-3 sm:col-span-2">
+                <div>
+                  <p className="text-[11.5px] font-semibold text-ink">Capture traces</p>
+                  <p className="text-[9.5px] text-muted">Root spans for API and MCP requests, plus SSH and workflow child spans</p>
+                </div>
+                <Switch checked={form.observability_enabled} onCheckedChange={(value) => set("observability_enabled", value)} />
+              </div>
+              <Field label="Trace sample rate" hint="0 to 1">
+                <Input type="number" step="0.05" min="0" max="1" value={form.observability_trace_sample_rate} onChange={(event) => set("observability_trace_sample_rate", Number(event.target.value))} />
+              </Field>
+              <Field label="Trace retention (days)">
+                <Input type="number" value={form.observability_trace_retention_days} onChange={(event) => set("observability_trace_retention_days", Number(event.target.value))} />
+              </Field>
+              <div className="flex items-center justify-between rounded-xl border border-line bg-surface-muted/60 px-3.5 py-3 sm:col-span-2">
+                <div>
+                  <p className="text-[11.5px] font-semibold text-ink">Prometheus endpoint</p>
+                  <p className="text-[9.5px] text-muted">Expose <span className="font-mono">/metrics</span> on loopback for standard dashboards</p>
+                </div>
+                <Switch checked={form.prometheus_enabled} onCheckedChange={(value) => set("prometheus_enabled", value)} />
+              </div>
+              <Field label="Prometheus namespace">
+                <Input value={form.prometheus_namespace} onChange={(event) => set("prometheus_namespace", event.target.value)} />
+              </Field>
+              <Field label="Alert delivery timeout (sec)">
+                <Input type="number" value={form.alert_delivery_timeout_sec} onChange={(event) => set("alert_delivery_timeout_sec", Number(event.target.value))} />
+              </Field>
+              <Field label="Anomaly sigma">
+                <Input type="number" step="0.1" value={form.anomaly_sigma_threshold} onChange={(event) => set("anomaly_sigma_threshold", Number(event.target.value))} />
+              </Field>
+              <Field label="Anomaly minimum samples">
+                <Input type="number" value={form.anomaly_min_samples} onChange={(event) => set("anomaly_min_samples", Number(event.target.value))} />
+              </Field>
+              <Field label="Cost per minute">
+                <Input type="number" step="0.001" value={form.cost_rate_per_minute} onChange={(event) => set("cost_rate_per_minute", Number(event.target.value))} />
+              </Field>
+              <Field label="Cost per workflow run">
+                <Input type="number" step="0.001" value={form.cost_workflow_run} onChange={(event) => set("cost_workflow_run", Number(event.target.value))} />
+              </Field>
+              <Field label="Currency">
+                <Input value={form.cost_currency} onChange={(event) => set("cost_currency", event.target.value)} />
+              </Field>
+              <Field label="Forecast horizon (days)">
+                <Input type="number" value={form.forecast_horizon_days} onChange={(event) => set("forecast_horizon_days", Number(event.target.value))} />
+              </Field>
+              <Field label="Log tail maximum lines">
+                <Input type="number" value={form.log_tail_max_lines} onChange={(event) => set("log_tail_max_lines", Number(event.target.value))} />
+              </Field>
+              <Field label="Default SIEM format">
+                <Select value={form.siem_export_format} onChange={(event) => set("siem_export_format", event.target.value)}>
+                  <option value="jsonl">JSONL</option>
+                  <option value="cef">CEF</option>
+                  <option value="syslog">Syslog</option>
+                </Select>
+              </Field>
+              <div className="flex items-center justify-between rounded-xl border border-line bg-surface-muted/60 px-3.5 py-3 sm:col-span-2">
+                <div>
+                  <p className="text-[11.5px] font-semibold text-ink">Tamper-evident audit chain</p>
+                  <p className="text-[9.5px] text-muted">Hash every audit entry and verify anchors on the Observability page</p>
+                </div>
+                <Switch checked={form.audit_chain_enabled} onCheckedChange={(value) => set("audit_chain_enabled", value)} />
+              </div>
             </CardBody>
           </Card>
 

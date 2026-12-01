@@ -29,8 +29,10 @@ from servermind.services.commands import CommandService
 from servermind.services.connections import ConnectionService
 from servermind.services.context import ContextService
 from servermind.services.federation import PeerDirectory
+from servermind.services.fleet import FleetService
 from servermind.services.idempotency import IdempotencyService
 from servermind.services.leases import LeaseService
+from servermind.services.observability import ObservabilityService
 from servermind.services.profiles import ProfileService
 from servermind.services.published import PublishedService
 from servermind.services.settings import SettingsService, set_settings_service
@@ -89,6 +91,18 @@ class AppState:
         self.access = AccessRequestService(
             published=self.published, broker=self.broker, audit=self.audit
         )
+        self.fleet = FleetService(
+            profiles=self.profiles,
+            published=self.published,
+            runtime=self.runtime,
+            broker=self.broker,
+            audit=self.audit,
+            settings=self.settings,
+            data_root=self.paths.root,
+            known_hosts_path=self.paths.known_hosts,
+            leases=self.leases,
+        )
+        self.published.fleet = self.fleet
         self.commands = CommandService(
             runtime=self.runtime,
             leases=self.leases,
@@ -96,7 +110,9 @@ class AppState:
             broker=self.broker,
             audit=self.audit,
             settings=self.settings,
+            fleet=self.fleet,
         )
+        self.fleet.commands = self.commands
         self.uploads = UploadService(
             artifacts_dir=self.paths.artifacts,
             data_dir=self.paths.root,
@@ -129,6 +145,7 @@ class AppState:
             broker=self.broker,
             audit=self.audit,
             settings=self.settings,
+            artifacts_dir=self.paths.artifacts / "workflows",
         )
         self.workflows = WorkflowService(
             runtime=self.runtime,
@@ -138,10 +155,25 @@ class AppState:
             broker=self.broker,
             audit=self.audit,
             settings=self.settings,
+            box=self.box,
         )
+        self.workflow_engine.pool_resolver = self._workflow_pool_members
+        self.observability = ObservabilityService(
+            settings=self.settings,
+            broker=self.broker,
+            audit=self.audit,
+            commands=self.commands,
+            published=self.published,
+            fleet=self.fleet,
+            secret_resolver=self.workflows.resolve_secret,
+        )
+        self.fleet.alert_dispatcher = self.observability.dispatch_alert
         self.mcp, self.mcp_app = create_mcp(self)
         self._sweep_task: asyncio.Task | None = None
         self._housekeeping_task: asyncio.Task | None = None
+        self._fleet_task: asyncio.Task | None = None
+        self._workflow_task: asyncio.Task | None = None
+        self._observability_task: asyncio.Task | None = None
 
     # ------------------------------------------------------------------
     # Factories
@@ -157,8 +189,34 @@ class AppState:
             {"connection": connection.public(), "state": connection.state},
         )
 
-    def concurrency_limit(self, agent: Agent) -> int:
-        return max(
+    def _workflow_pool_members(self, name: str) -> list[dict[str, Any]]:
+        """Resolve a server pool to per-target loop items for workflows."""
+        for pool in self.leases.list_pools():
+            if name not in {pool.get("id"), pool.get("name")}:
+                continue
+            members: list[dict[str, Any]] = []
+            for member in pool.get("members", []):
+                published_id = member.get("published_server_id")
+                if not published_id:
+                    continue
+                try:
+                    server = self.published.get(published_id)
+                except Exception:
+                    continue
+                if server.get("status") not in {"AVAILABLE", "LEASED"}:
+                    continue
+                members.append(
+                    {
+                        "published_server_id": published_id,
+                        "alias": member.get("alias") or server.get("alias"),
+                        "hostname": (server.get("profile") or {}).get("hostname"),
+                        "connection_id": server.get("connection_id"),
+                    }
+                )
+            return members
+        return []
+
+    def concurrency_limit(self, agent: Agent) -> int:        return max(
             1,
             int(
                 agent.max_concurrent_calls
@@ -182,6 +240,9 @@ class AppState:
             context=self.context,
             tunnels=self.tunnels,
             federation=self.federation,
+            fleet=self.fleet,
+            workflows=self.workflows,
+            observability=self.observability,
         )
 
     # ------------------------------------------------------------------
@@ -196,12 +257,22 @@ class AppState:
             pass
         self.broker.bind_loop(asyncio.get_running_loop())
         self.audit.start()
+        self.observability.start()
         self._write_runtime()
         await asyncio.to_thread(self.published.reconcile_startup)
         await asyncio.to_thread(self.leases.reconcile_startup)
         await asyncio.to_thread(self.tunnels.reconcile_startup)
+        await asyncio.to_thread(self.workflows.reconcile_startup)
+        await asyncio.to_thread(self.fleet.ensure_defaults)
+        await asyncio.to_thread(self.workflows.ensure_defaults)
+        await asyncio.to_thread(self.observability.ensure_defaults)
         self._sweep_task = asyncio.create_task(self._lease_sweeper(), name="sm-lease-sweeper")
         self._housekeeping_task = asyncio.create_task(self._housekeeping(), name="sm-housekeeping")
+        self._fleet_task = asyncio.create_task(self._fleet_sweeper(), name="sm-fleet-sweeper")
+        self._workflow_task = asyncio.create_task(self._workflow_sweeper(), name="sm-workflow-sweeper")
+        self._observability_task = asyncio.create_task(
+            self._observability_sweeper(), name="sm-observability-sweeper"
+        )
         self.audit.emit(
             category="SYSTEM",
             level="INFO",
@@ -212,10 +283,17 @@ class AppState:
         )
 
     async def stop(self) -> None:
-        for task in (self._sweep_task, self._housekeeping_task):
+        tasks = (
+            self._sweep_task,
+            self._housekeeping_task,
+            self._fleet_task,
+            self._workflow_task,
+            self._observability_task,
+        )
+        for task in tasks:
             if task:
                 task.cancel()
-        for task in (self._sweep_task, self._housekeeping_task):
+        for task in tasks:
             if task:
                 try:
                     await task
@@ -223,6 +301,7 @@ class AppState:
                     pass
         await self.workflow_engine.shutdown()
         self.tunnels.shutdown()
+        self.observability.stop()
         self.runtime.shutdown()
         self.audit.emit(
             category="SYSTEM",
@@ -267,6 +346,63 @@ class AppState:
                 logger.exception("Lease sweeper failed")
             await asyncio.sleep(5)
 
+    async def _fleet_sweeper(self) -> None:
+        """Sample metrics and detect address drift on operator intervals."""
+        last_metrics = 0.0
+        last_addresses = 0.0
+        while True:
+            try:
+                now = time.time()
+                metrics_interval = int(self.settings.get("fleet_metrics_interval_sec", 300))
+                address_interval = int(self.settings.get("fleet_address_check_interval_sec", 3600))
+                if self.settings.get("fleet_metrics_enabled", True) and now - last_metrics >= metrics_interval:
+                    last_metrics = now
+                    summary = await asyncio.to_thread(self.fleet.snapshot_metrics)
+                    if summary.get("alerts"):
+                        logger.info("Fleet metric alerts fired: %s", summary)
+                if address_interval and now - last_addresses >= address_interval:
+                    last_addresses = now
+                    summary = await asyncio.to_thread(self.fleet.check_all_addresses)
+                    if summary.get("changed"):
+                        logger.info("Fleet address drift detected: %s", summary)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("Fleet sweeper failed")
+            await asyncio.sleep(30)
+
+    async def _workflow_sweeper(self) -> None:
+        while True:
+            try:
+                summary = await self.workflows.sweep_triggers()
+                if summary.get("fired"):
+                    logger.info("Workflow triggers fired: %s", summary)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("Workflow trigger sweeper failed")
+            await asyncio.sleep(30)
+
+    async def _observability_sweeper(self) -> None:
+        """Flush spans and verify the audit chain on a slow cadence."""
+        last_check = 0.0
+        while True:
+            try:
+                await asyncio.to_thread(self.observability.flush_spans)
+                now = time.monotonic()
+                if now - last_check >= 300:
+                    last_check = now
+                    integrity = await asyncio.to_thread(self.observability.audit_integrity)
+                    if not integrity.get("valid"):
+                        logger.error(
+                            "Audit chain verification failed: %s", integrity.get("broken")
+                        )
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("Observability sweeper failed")
+            await asyncio.sleep(60)
+
     async def _housekeeping(self) -> None:
         while True:
             await asyncio.sleep(3600)
@@ -276,6 +412,7 @@ class AppState:
                 metrics_days = int(self.settings.get("metrics_retention_days", 7))
                 artifact_days = int(self.settings.get("artifact_retention_days", 30))
                 await asyncio.to_thread(self.audit.purge_older_than, log_days)
+                await asyncio.to_thread(self.observability.prune)
                 await asyncio.to_thread(_purge_workflow_executions, workflow_days)
                 await asyncio.to_thread(_purge_metrics, metrics_days)
                 await asyncio.to_thread(_purge_artifacts, self.paths.artifacts, artifact_days)

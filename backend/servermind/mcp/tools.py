@@ -553,6 +553,32 @@ def register_tools(mcp: FastMCP, get_ops: OpsFactory) -> None:
         ops = await get_ops(ctx)
         return await _run(ctx, ops.list_server_pools)
 
+    @mcp.tool()
+    async def get_fleet_health(
+        environment: Annotated[str | None, Field(description="Filter by environment")] = None,
+        *,
+        ctx: Context,
+    ) -> dict[str, Any]:
+        """Read health scores, trust badges, and risk factors across the fleet."""
+        ops = await get_ops(ctx)
+        return await _run(ctx, lambda: ops.get_fleet_health(environment=environment))
+
+    @mcp.tool()
+    async def list_server_groups(ctx: Context) -> dict[str, Any]:
+        """List operator-defined server groups and their members."""
+        ops = await get_ops(ctx)
+        return await _run(ctx, ops.list_server_groups)
+
+    @mcp.tool()
+    async def get_server_runbooks(
+        server: Annotated[str, Field(description="Published server id or alias")],
+        *,
+        ctx: Context,
+    ) -> dict[str, Any]:
+        """Read the operational runbooks attached to a server."""
+        ops = await get_ops(ctx)
+        return await _run(ctx, lambda: ops.get_server_runbooks(server=server))
+
     # ------------------------------------------------------------------
     # Commands
     # ------------------------------------------------------------------
@@ -797,6 +823,7 @@ def register_tools(mcp: FastMCP, get_ops: OpsFactory) -> None:
         local_path: Annotated[str, Field(description="Absolute path on the ServerMind host")],
         remote_path: Annotated[str, Field(description="Destination path on the target")],
         dry_run: Annotated[bool, Field(description="Validate without uploading")] = False,
+        approval_id: Annotated[str | None, Field(description="Approved approval id")] = None,
         idempotency_key: Annotated[str | None, Field(description="Safe retry key")] = None,
         *,
         ctx: Context,
@@ -810,6 +837,7 @@ def register_tools(mcp: FastMCP, get_ops: OpsFactory) -> None:
                 local_path=local_path,
                 remote_path=remote_path,
                 dry_run=dry_run,
+                approval_id=approval_id,
                 idempotency_key=idempotency_key,
                 progress=_progress(ctx),
             ),
@@ -867,6 +895,7 @@ def register_tools(mcp: FastMCP, get_ops: OpsFactory) -> None:
             int | None, Field(description="Preferred local port; auto-selected when omitted")
         ] = None,
         dry_run: Annotated[bool, Field(description="Return the plan without binding")] = False,
+        approval_id: Annotated[str | None, Field(description="Approved approval id")] = None,
         idempotency_key: Annotated[str | None, Field(description="Safe retry key")] = None,
         *,
         ctx: Context,
@@ -881,6 +910,7 @@ def register_tools(mcp: FastMCP, get_ops: OpsFactory) -> None:
                 remote_port=remote_port,
                 local_port=local_port,
                 dry_run=dry_run,
+                approval_id=approval_id,
                 idempotency_key=idempotency_key,
             ),
         )
@@ -918,6 +948,7 @@ def register_tools(mcp: FastMCP, get_ops: OpsFactory) -> None:
         ] = "status",
         dry_run: Annotated[bool, Field(description="Return the exact command without running")] = False,
         timeout_sec: Annotated[int | None, Field(description="Timeout in seconds")] = None,
+        approval_id: Annotated[str | None, Field(description="Approved approval id")] = None,
         idempotency_key: Annotated[str | None, Field(description="Safe retry key")] = None,
         *,
         ctx: Context,
@@ -932,6 +963,7 @@ def register_tools(mcp: FastMCP, get_ops: OpsFactory) -> None:
                 action=action,
                 dry_run=dry_run,
                 timeout_sec=timeout_sec,
+                approval_id=approval_id,
                 idempotency_key=idempotency_key,
             ),
         )
@@ -944,6 +976,7 @@ def register_tools(mcp: FastMCP, get_ops: OpsFactory) -> None:
         lease_id: Annotated[str, Field(description="Active lease id")],
         input: Annotated[str, Field(description="Line to send to the persistent shell")],
         timeout_sec: Annotated[int, Field(description="Seconds to wait for output", ge=1, le=600)] = 60,
+        approval_id: Annotated[str | None, Field(description="Approved approval id")] = None,
         idempotency_key: Annotated[str | None, Field(description="Safe retry key")] = None,
         *,
         ctx: Context,
@@ -956,6 +989,7 @@ def register_tools(mcp: FastMCP, get_ops: OpsFactory) -> None:
                 lease_id=lease_id,
                 input=input,
                 timeout_sec=timeout_sec,
+                approval_id=approval_id,
                 idempotency_key=idempotency_key,
             ),
         )
@@ -1077,8 +1111,104 @@ def register_tools(mcp: FastMCP, get_ops: OpsFactory) -> None:
         return await _run(ctx, ops.clear_workspace_context)
 
     # ------------------------------------------------------------------
+    # Observability
+    # ------------------------------------------------------------------
+    @mcp.tool()
+    async def list_traces(
+        limit: Annotated[int, Field(description="Maximum traces to return")] = 20,
+        component: Annotated[str | None, Field(description="http, mcp, ssh, or workflow")] = None,
+        status: Annotated[str | None, Field(description="OK or ERROR")] = None,
+        *,
+        ctx: Context,
+    ) -> dict[str, Any]:
+        """List recent traces with duration, status, and correlation id."""
+        ops = await get_ops(ctx)
+        return await _run(
+            ctx,
+            lambda: ops.list_traces(limit=limit, component=component, status=status),
+        )
+
+    @mcp.tool()
+    async def get_trace(
+        trace_id: Annotated[str, Field(description="Trace id from list_traces")],
+        *,
+        ctx: Context,
+    ) -> dict[str, Any]:
+        """Return every span in one trace as an ordered waterfall."""
+        ops = await get_ops(ctx)
+        return await _run(ctx, lambda: ops.get_trace(trace_id=trace_id))
+
+    @mcp.tool()
+    async def search_correlation(
+        correlation_id: Annotated[str, Field(description="Correlation id to follow")],
+        *,
+        ctx: Context,
+    ) -> dict[str, Any]:
+        """Follow one correlation id across audit, commands, leases, workflows, and spans."""
+        ops = await get_ops(ctx)
+        return await _run(
+            ctx, lambda: ops.search_correlation(correlation_id=correlation_id)
+        )
+
+    @mcp.tool()
+    async def tail_server_logs(
+        lease_id: Annotated[str, Field(description="Active lease id with observe capability")],
+        source: Annotated[str, Field(description="journal, file, or docker")] = "journal",
+        lines: Annotated[int, Field(description="Number of lines to read")] = 200,
+        unit: Annotated[str | None, Field(description="systemd unit for journal source")] = None,
+        path: Annotated[str | None, Field(description="Log file path for file source")] = None,
+        container: Annotated[str | None, Field(description="Container name for docker source")] = None,
+        grep: Annotated[str | None, Field(description="Case-insensitive filter")] = None,
+        *,
+        ctx: Context,
+    ) -> dict[str, Any]:
+        """Read recent logs on a leased server without leaving the gateway."""
+        ops = await get_ops(ctx)
+        return await _run(
+            ctx,
+            lambda: ops.tail_server_logs(
+                lease_id=lease_id,
+                source=source,
+                lines=lines,
+                unit=unit,
+                path=path,
+                container=container,
+                grep=grep,
+            ),
+        )
+
+    # ------------------------------------------------------------------
     # Federation
     # ------------------------------------------------------------------
+    @mcp.tool()
+    async def list_workflows(ctx: Context) -> dict[str, Any]:
+        """List published automation workflows."""
+        ops = await get_ops(ctx)
+        return await _run(ctx, ops.list_workflows)
+
+    @mcp.tool()
+    async def run_workflow(
+        workflow_id: Annotated[str, Field(description="Workflow id from list_workflows")],
+        lease_id: Annotated[str, Field(description="Active lease id for the target server")],
+        variables: Annotated[dict[str, Any] | None, Field(description="Workflow inputs")] = None,
+        dry_run: Annotated[bool, Field(description="Plan without side effects")] = True,
+        idempotency_key: Annotated[str | None, Field(description="Safe retry key")] = None,
+        *,
+        ctx: Context,
+    ) -> dict[str, Any]:
+        """Start a published workflow using an active lease on the target server."""
+        ops = await get_ops(ctx)
+        return await _run(
+            ctx,
+            lambda: ops.run_workflow(
+                workflow_id=workflow_id,
+                lease_id=lease_id,
+                variables=variables,
+                dry_run=dry_run,
+                idempotency_key=idempotency_key,
+            ),
+        )
+
     @mcp.tool()
     async def list_gateways(ctx: Context) -> dict[str, Any]:
         """List the local gateway and operator-approved peer gateways."""

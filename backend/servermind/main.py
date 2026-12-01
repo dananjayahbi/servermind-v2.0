@@ -18,6 +18,7 @@ from starlette.staticfiles import StaticFiles
 
 from servermind import __version__
 from servermind.app_state import AppState
+from servermind.core import telemetry
 from servermind.core.config import DEFAULT_DEV_ORIGIN, RuntimeConfig
 from servermind.core.errors import AppError
 from servermind.core.security import is_loopback_host, origin_is_allowed
@@ -25,6 +26,15 @@ from servermind.core.security import is_loopback_host, origin_is_allowed
 logger = logging.getLogger(__name__)
 
 ALLOWED_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]", "testserver"}
+
+LOW_SIGNAL_PATHS = {
+    "/api/v1/health",
+    "/api/v1/auth/session",
+    "/api/v1/analytics/summary",
+    "/api/v1/approvals",
+    "/api/v1/access-requests",
+    "/api/v1/connections",
+}
 
 
 def _hostname(host_header: str | None) -> str:
@@ -124,6 +134,66 @@ class ConsoleStaticFiles(StaticFiles):
                 if candidate.is_file():
                     return FileResponse(candidate, media_type="text/plain; charset=utf-8")
             raise
+
+
+class TelemetryMiddleware(BaseHTTPMiddleware):
+    """Create one root span and correlation id per API or MCP request."""
+
+    async def dispatch(self, request: Request, call_next):
+        path = request.url.path
+        if not (path.startswith("/api/") or path == "/mcp" or path.startswith("/mcp/")):
+            return await call_next(request)
+        supplied = request.headers.get("x-correlation-id")
+        trace = telemetry.normalize_trace_id(request.headers.get("traceparent"))
+        if path in LOW_SIGNAL_PATHS and not supplied and not trace:
+            return await call_next(request)
+        correlation_id = supplied or trace or telemetry.new_trace_id()
+        actor_type = "SYSTEM"
+        actor_name = None
+        agent_id = None
+        component = "mcp" if path.startswith("/mcp") else "http"
+
+        with (
+            telemetry.correlation(correlation_id),
+            telemetry.span(
+                f"{request.method} {path}",
+                component=component,
+                kind="server",
+                trace_id=trace or telemetry.new_trace_id(),
+                correlation_id=correlation_id,
+                attributes={
+                    "http.method": request.method,
+                    "http.route": path,
+                    "http.target": path,
+                },
+            ) as span_state,
+        ):
+            try:
+                response = await call_next(request)
+            except Exception:
+                span_state["status"] = "ERROR"
+                raise
+            agent = getattr(request.state, "agent", None)
+            if agent is not None:
+                actor_type = "AGENT"
+                actor_name = getattr(agent, "name", None)
+                agent_id = getattr(agent, "id", None)
+                span_state["actor_type"] = actor_type
+                span_state["actor_name"] = actor_name
+                span_state["agent_id"] = agent_id
+                span_state["attributes"]["agent.name"] = actor_name
+                span_state["attributes"]["agent.id"] = agent_id
+            span_state["attributes"]["http.status_code"] = response.status_code
+            if response.status_code >= 500:
+                span_state["status"] = "ERROR"
+            response.headers.setdefault("X-Correlation-Id", correlation_id)
+            current_trace = telemetry.current_trace_id()
+            current_span = telemetry.current_span_id()
+            if current_trace and current_span:
+                response.headers.setdefault(
+                    "traceparent", telemetry.traceparent(current_trace, current_span)
+                )
+            return response
 
 
 class RSCPrefetchFallbackMiddleware(BaseHTTPMiddleware):
@@ -228,6 +298,7 @@ def create_app(config: RuntimeConfig | None = None) -> FastAPI:
     app.add_middleware(HostValidationMiddleware)
     app.add_middleware(OriginGuardMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
+    app.add_middleware(TelemetryMiddleware)
     app.add_middleware(RSCPrefetchFallbackMiddleware)
     app.add_middleware(MCPAuthMiddleware)
     app.add_middleware(
@@ -248,9 +319,11 @@ def create_app(config: RuntimeConfig | None = None) -> FastAPI:
     )
 
     from servermind.api.router import api_router
+    from servermind.api.routes.observability import public_router as metrics_router
     from servermind.api.ws import ws_router
 
     app.include_router(api_router, prefix="/api/v1")
+    app.include_router(metrics_router)
     app.include_router(ws_router)
     app.mount("/mcp", state.mcp_app)
 

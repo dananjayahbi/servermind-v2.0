@@ -62,6 +62,12 @@ AGENT_OPS = {
     "clear_workspace_context",
     "list_gateways",
     "call_peer_tool",
+    "list_workflows",
+    "run_workflow",
+    "list_traces",
+    "get_trace",
+    "search_correlation",
+    "tail_server_logs",
 }
 
 

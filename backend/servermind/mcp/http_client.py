@@ -149,6 +149,21 @@ class HttpAgentOperations:
     async def list_server_pools(self, **kwargs: Any) -> dict[str, Any]:
         return await self._call("list_server_pools", **kwargs)
 
+    async def get_fleet_health(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("get_fleet_health", **kwargs)
+
+    async def list_server_groups(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("list_server_groups", **kwargs)
+
+    async def get_server_runbooks(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("get_server_runbooks", **kwargs)
+
+    async def list_workflows(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("list_workflows", **kwargs)
+
+    async def run_workflow(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("run_workflow", **kwargs)
+
     # Commands ----------------------------------------------------------
     async def execute_command(self, **kwargs: Any) -> dict[str, Any]:
         return await self._call("execute_command", **kwargs)

@@ -72,6 +72,63 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "service_use_sudo": True,
     "mcp_idempotency_ttl_sec": 86400,
     "file_read_max_bytes": 262144,
+    # Fleet management (FLT-01..FLT-21)
+    "fleet_enabled": True,
+    "fleet_default_environment": "dev",
+    "fleet_import_max_rows": 500,
+    "fleet_discovery_max_hosts": 1024,
+    "fleet_discovery_timeout_ms": 800,
+    "fleet_discovery_ports": [22],
+    "fleet_discovery_private_only": True,
+    "fleet_preflight_timeout_sec": 20,
+    "fleet_credential_warn_days": 14,
+    "fleet_certificate_warn_days": 7,
+    "fleet_certificate_default_ttl_sec": 3600,
+    "fleet_ssh_ca_key_path": "",
+    "fleet_session_recording": True,
+    "fleet_session_recording_max_entries": 2000,
+    "fleet_agent_forwarding_allowed": False,
+    "fleet_blueprint_apply_requires_approval": True,
+    "fleet_metrics_enabled": True,
+    "fleet_metrics_interval_sec": 300,
+    "fleet_address_check_interval_sec": 3600,
+    "fleet_alerts_enabled": True,
+    "fleet_runbook_max_chars": 20000,
+    "fleet_environment_guards": {
+        "prod": {"require_approval": True, "allowed_profiles": [], "blocked_actions": []},
+        "staging": {"require_approval": False, "allowed_profiles": [], "blocked_actions": []},
+        "dev": {"require_approval": False, "allowed_profiles": [], "blocked_actions": []},
+        "lab": {"require_approval": False, "allowed_profiles": [], "blocked_actions": []},
+    },
+    "workflow_max_parallel_nodes": 4,
+    "workflow_max_duration_sec": 0,
+    "workflow_concurrency_default": 4,
+    "workflow_smtp_host": "",
+    "workflow_smtp_port": 587,
+    "workflow_smtp_user": "",
+    "workflow_smtp_password_secret": "",
+    "workflow_smtp_from": "servermind@localhost",
+    "workflow_smtp_tls": True,
+    # Observability (OBS-01..OBS-16)
+    "observability_enabled": True,
+    "observability_trace_sample_rate": 1.0,
+    "observability_trace_retention_days": 14,
+    "observability_max_spans_per_trace": 500,
+    "prometheus_enabled": True,
+    "prometheus_namespace": "servermind",
+    "alert_delivery_timeout_sec": 15,
+    "slo_default_window_days": 30,
+    "anomaly_sigma_threshold": 3.0,
+    "anomaly_min_samples": 8,
+    "cost_rate_per_minute": 0.01,
+    "cost_workflow_run": 0.0,
+    "cost_currency": "USD",
+    "forecast_horizon_days": 7,
+    "forecast_window_days": 30,
+    "forecast_min_points": 12,
+    "log_tail_max_lines": 500,
+    "siem_export_format": "jsonl",
+    "audit_chain_enabled": True,
 }
 
 _NUMERIC_BOUNDS: dict[str, tuple[int, int]] = {
@@ -110,9 +167,44 @@ _NUMERIC_BOUNDS: dict[str, tuple[int, int]] = {
     "agent_max_tunnels_per_agent": (0, 64),
     "mcp_idempotency_ttl_sec": (60, 604800),
     "file_read_max_bytes": (1024, 16 * 1024 * 1024),
+    "fleet_import_max_rows": (1, 5000),
+    "fleet_discovery_max_hosts": (1, 65536),
+    "fleet_discovery_timeout_ms": (100, 30000),
+    "fleet_preflight_timeout_sec": (3, 120),
+    "fleet_credential_warn_days": (0, 365),
+    "fleet_certificate_warn_days": (0, 365),
+    "fleet_certificate_default_ttl_sec": (60, 604800),
+    "fleet_session_recording_max_entries": (10, 100000),
+    "fleet_metrics_interval_sec": (60, 86400),
+    "fleet_address_check_interval_sec": (60, 604800),
+    "fleet_runbook_max_chars": (100, 1_000_000),
+    "workflow_max_parallel_nodes": (1, 64),
+    "workflow_max_duration_sec": (0, 604800),
+    "workflow_concurrency_default": (1, 64),
+    "workflow_smtp_port": (1, 65535),
+    "observability_trace_sample_rate": (0, 1),
+    "observability_trace_retention_days": (1, 365),
+    "observability_max_spans_per_trace": (10, 5000),
+    "alert_delivery_timeout_sec": (3, 120),
+    "slo_default_window_days": (1, 365),
+    "anomaly_sigma_threshold": (1, 10),
+    "anomaly_min_samples": (3, 1000),
+    "cost_rate_per_minute": (0, 1000),
+    "cost_workflow_run": (0, 1000),
+    "forecast_horizon_days": (1, 365),
+    "forecast_window_days": (1, 365),
+    "forecast_min_points": (3, 5000),
+    "log_tail_max_lines": (1, 10000),
 }
 
 _SENSITIVE_KEYS: set[str] = set()
+
+_FLOAT_SETTINGS = {
+    "observability_trace_sample_rate",
+    "anomaly_sigma_threshold",
+    "cost_rate_per_minute",
+    "cost_workflow_run",
+}
 
 _WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 _TIME_RE = __import__("re").compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
@@ -246,11 +338,17 @@ class SettingsService:
             if key not in DEFAULT_SETTINGS:
                 raise ValidationError(f"Unknown setting: {key}", details={"key": key})
             if key in _NUMERIC_BOUNDS:
-                try:
-                    number = int(value)
-                except (TypeError, ValueError) as exc:
-                    raise ValidationError(f"{key} must be a number") from exc
                 low, high = _NUMERIC_BOUNDS[key]
+                if key in _FLOAT_SETTINGS:
+                    try:
+                        number = float(value)
+                    except (TypeError, ValueError) as exc:
+                        raise ValidationError(f"{key} must be a number") from exc
+                else:
+                    try:
+                        number = int(value)
+                    except (TypeError, ValueError) as exc:
+                        raise ValidationError(f"{key} must be a number") from exc
                 if not (low <= number <= high):
                     raise ValidationError(
                         f"{key} must be between {low} and {high}",
@@ -286,8 +384,73 @@ class SettingsService:
                 "lease_preemption_enabled",
                 "lease_break_glass_requires_approval",
                 "lease_break_glass_ignores_quota",
+                "fleet_enabled",
+                "fleet_discovery_private_only",
+                "fleet_session_recording",
+                "fleet_agent_forwarding_allowed",
+                "fleet_blueprint_apply_requires_approval",
+                "fleet_metrics_enabled",
+                "fleet_alerts_enabled",
+                "workflow_smtp_tls",
+                "observability_enabled",
+                "prometheus_enabled",
+                "audit_chain_enabled",
             } and not isinstance(value, bool):
                 raise ValidationError(f"{key} must be a boolean")
+            if key == "fleet_discovery_ports":
+                if not isinstance(value, list):
+                    raise ValidationError("fleet_discovery_ports must be a list")
+                ports: list[int] = []
+                for item in value:
+                    try:
+                        port = int(item)
+                    except (TypeError, ValueError) as exc:
+                        raise ValidationError("Discovery ports must be numbers") from exc
+                    if not 1 <= port <= 65535:
+                        raise ValidationError("Discovery ports must be between 1 and 65535")
+                    ports.append(port)
+                value = sorted(set(ports))
+            if key == "fleet_default_environment":
+                environment = str(value or "dev").lower()
+                if environment not in {"prod", "staging", "dev", "lab"}:
+                    raise ValidationError("fleet_default_environment must be prod, staging, dev, or lab")
+                value = environment
+            if key == "fleet_environment_guards":
+                if not isinstance(value, dict):
+                    raise ValidationError("fleet_environment_guards must be an object")
+                guards: dict[str, dict[str, Any]] = {}
+                for env, entry in value.items():
+                    name = str(env).strip().lower()
+                    if name not in {"prod", "staging", "dev", "lab"}:
+                        raise ValidationError("Environment guard keys must be prod, staging, dev, or lab")
+                    if not isinstance(entry, dict):
+                        raise ValidationError(f"fleet_environment_guards.{name} must be an object")
+                    guards[name] = {
+                        "require_approval": bool(entry.get("require_approval", False)),
+                        "allowed_profiles": [
+                            str(item) for item in entry.get("allowed_profiles", []) if str(item)
+                        ],
+                        "blocked_actions": [
+                            str(item).lower()
+                            for item in entry.get("blocked_actions", [])
+                            if str(item)
+                        ],
+                    }
+                value = guards
+            if key in {"fleet_ssh_ca_key_path"}:
+                value = str(value or "").strip()
+            if key == "prometheus_namespace":
+                value = "".join(
+                    char for char in str(value or "servermind").lower() if char.isalnum() or char == "_"
+                )[:32] or "servermind"
+                if value[0].isdigit():
+                    value = f"sm_{value}"[:32]
+            if key == "cost_currency":
+                value = str(value or "USD").strip().upper()[:8] or "USD"
+            if key == "siem_export_format":
+                value = str(value or "jsonl").strip().lower()
+                if value not in {"jsonl", "cef", "syslog"}:
+                    raise ValidationError("siem_export_format must be jsonl, cef, or syslog")
             if key in {"lease_safe_windows", "lease_blackout_windows"}:
                 value = _validate_windows(key, value)
             if key == "lease_ttl_classes":

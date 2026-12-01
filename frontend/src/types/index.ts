@@ -54,7 +54,7 @@ export interface ServerProfile {
   hostname: string;
   port: number;
   username: string;
-  auth_method: "ppk" | "password";
+  auth_method: "ppk" | "password" | "certificate";
   ppk_file_path: string | null;
   has_password: boolean;
   has_sudo_password: boolean;
@@ -68,6 +68,18 @@ export interface ServerProfile {
   color: string;
   tags: string[];
   server_class: string;
+  environment: string;
+  bastion_profile_id: string | null;
+  credential_expires_at: string | null;
+  credential_rotated_at: string | null;
+  certificate_path: string | null;
+  certificate_expires_at: string | null;
+  agent_forwarding: "disabled" | "enabled" | string;
+  maintenance_mode: boolean;
+  maintenance_until: string | null;
+  maintenance_note: string | null;
+  blueprint_id: string | null;
+  decommissioned_at: string | null;
   sort_order: number;
   created_at: string;
   updated_at: string;
@@ -78,7 +90,7 @@ export interface ProfileInput {
   hostname: string;
   port: number;
   username: string;
-  auth_method: "ppk" | "password";
+  auth_method: "ppk" | "password" | "certificate";
   ppk_file_path?: string | null;
   password?: string | null;
   sudo_password?: string | null;
@@ -92,6 +104,17 @@ export interface ProfileInput {
   color?: string;
   tags?: string[];
   server_class?: string;
+  environment?: string;
+  bastion_profile_id?: string | null;
+  credential_expires_at?: string | null;
+  credential_rotated_at?: string | null;
+  certificate_path?: string | null;
+  certificate_expires_at?: string | null;
+  agent_forwarding?: string;
+  maintenance_mode?: boolean;
+  maintenance_until?: string | null;
+  maintenance_note?: string | null;
+  blueprint_id?: string | null;
 }
 
 export interface PublishedServer {
@@ -113,8 +136,16 @@ export interface PublishedServer {
     username: string;
     color: string;
     server_class: string | null;
+    environment?: string | null;
     tags: string[];
+    bastion_profile_id?: string | null;
+    credential_expires_at?: string | null;
+    certificate_expires_at?: string | null;
+    agent_forwarding?: string | null;
   };
+  maintenance?: boolean;
+  maintenance_until?: string | null;
+  maintenance_note?: string | null;
   active_lease: {
     id: string;
     agent_id: string;
@@ -437,6 +468,7 @@ export interface AccessRequest {
 
 export interface LogEntry {
   id: string;
+  seq?: number | null;
   timestamp: string;
   category: string;
   level: "DEBUG" | "INFO" | "WARNING" | "ERROR" | "CRITICAL";
@@ -452,6 +484,8 @@ export interface LogEntry {
   agent_id: string | null;
   correlation_id: string | null;
   payload: Record<string, unknown> | null;
+  prev_hash?: string | null;
+  entry_hash?: string | null;
 }
 
 export interface LogQueryResult {
@@ -459,6 +493,375 @@ export interface LogQueryResult {
   total: number;
   limit: number;
   offset: number;
+}
+
+export interface EnvironmentGuard {
+  require_approval: boolean;
+  allowed_profiles: string[];
+  blocked_actions: string[];
+}
+
+export interface FleetHealthFactor {
+  key: string;
+  label: string;
+  penalty: number;
+  tone: string;
+  detail: string;
+}
+
+export interface FleetHealthServer {
+  id: string;
+  display_name: string;
+  hostname: string;
+  username: string;
+  environment: string;
+  server_class: string;
+  tags: string[];
+  score: number;
+  grade: string;
+  status: "healthy" | "watch" | "degraded" | "critical";
+  badges: { key: string; label: string; tone: string }[];
+  factors: FleetHealthFactor[];
+  maintenance: boolean;
+  active_leases: number;
+  published: { id: string; alias: string; status: string; last_error: string | null } | null;
+  credential: { status: string; days_left: number | null; detail: string };
+  certificate: { status: string; days_left: number | null; detail: string };
+  host_key: { status: string; fingerprint: string | null };
+  drift: { status: string; checked_at: string | null };
+  address: { changed: boolean; addresses: string[] };
+  checked_at: string;
+}
+
+export interface FleetHealth {
+  average_score: number;
+  counts: Record<string, number>;
+  servers: FleetHealthServer[];
+  generated_at: string;
+}
+
+export interface FleetOverview {
+  average_score: number;
+  health: Record<string, number>;
+  servers: number;
+  environments: Record<string, number>;
+  maintenance: { id: string; display_name: string; maintenance_until?: string | null }[];
+  open_alerts: number;
+  address_changes: number;
+  host_key_changes: number;
+  drift: number;
+  pending_discovery: number;
+  active_decommissions: number;
+  active_certificates: number;
+  open_recordings: number;
+  expiring_credentials: {
+    id: string;
+    display_name: string;
+    status: string;
+    days_left: number | null;
+    detail: string;
+    expires_at: string;
+  }[];
+  generated_at: string;
+}
+
+export interface ServerGroup {
+  id: string;
+  name: string;
+  description: string | null;
+  color: string;
+  tags: string[];
+  member_ids: string[];
+  members: {
+    id: string;
+    display_name: string;
+    hostname: string;
+    environment: string;
+    tags: string[];
+  }[];
+  member_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ServerRunbook {
+  id: string;
+  profile_id: string;
+  title: string;
+  kind: string;
+  content: string;
+  tags: string[];
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BlueprintStep {
+  index: number;
+  kind: string;
+  description: string;
+  command: string | null;
+  risky: boolean;
+  status?: string;
+  exit_code?: number | null;
+  stdout?: string;
+  stderr?: string;
+  error?: string;
+}
+
+export interface ServerBlueprint {
+  id: string;
+  name: string;
+  description: string | null;
+  spec: Record<string, unknown>;
+  version: number;
+  last_applied_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FleetImportEntry {
+  display_name: string;
+  hostname: string;
+  port: number;
+  username: string;
+  auth_method: string;
+  ppk_file_path?: string | null;
+  environment: string;
+  tags: string[];
+  server_class: string;
+  bastion_alias?: string | null;
+  group?: string | null;
+  duplicate?: boolean;
+  name_conflict?: boolean;
+  valid?: boolean;
+}
+
+export interface FleetImport {
+  id: string;
+  source: "ssh_config" | "ansible" | "csv" | string;
+  filename: string | null;
+  status: string;
+  entries: FleetImportEntry[];
+  summary: {
+    total?: number;
+    valid?: number;
+    duplicates?: number;
+    invalid?: number;
+    groups?: string[];
+    created?: number;
+    skipped?: number;
+    errors?: number;
+  };
+  created_at: string;
+  committed_at: string | null;
+}
+
+export interface DiscoveryJob {
+  id: string;
+  cidr: string;
+  ports: number[];
+  status: "PENDING_APPROVAL" | "APPROVED" | "RUNNING" | "COMPLETED" | "FAILED" | string;
+  found: { hostname: string; address: string; reverse_dns: string | null; ports: number[] }[];
+  error: string | null;
+  meta: Record<string, unknown>;
+  approved_at: string | null;
+  approved_by: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+  created_at: string;
+}
+
+export interface TopologyEdge {
+  id: string;
+  source_profile_id: string;
+  target_profile_id: string;
+  kind: string;
+  label: string | null;
+  meta: Record<string, unknown>;
+}
+
+export interface FleetTopology {
+  nodes: {
+    id: string;
+    display_name: string;
+    hostname: string;
+    environment: string;
+    server_class: string;
+    tags: string[];
+    maintenance: boolean;
+    published: boolean;
+  }[];
+  edges: TopologyEdge[];
+  groups: { id: string; name: string; member_ids: string[] }[];
+  generated_at: string;
+}
+
+export interface InventorySnapshot {
+  id: string;
+  profile_id: string;
+  kind: "packages" | "services" | string;
+  items: { name: string; version?: string; active?: string; enabled?: string }[];
+  count: number;
+  source: string;
+  captured_at: string;
+}
+
+export interface LatestInventory {
+  profile_id: string;
+  packages: InventorySnapshot | null;
+  services: InventorySnapshot | null;
+}
+
+export interface DesiredState {
+  profile_id: string;
+  spec: Record<string, unknown>;
+  status: string;
+  drift: { kind: string; name: string; issue: string; expected?: string | null; actual?: string | null }[];
+  last_checked_at: string | null;
+  updated_at: string;
+}
+
+export interface DriftResult {
+  profile_id: string;
+  status: string;
+  drift: DesiredState["drift"];
+  checked_at: string;
+}
+
+export interface MetricAlertRule {
+  id: string;
+  name: string;
+  metric: string;
+  operator: string;
+  threshold: number;
+  severity: string;
+  scope: Record<string, unknown>;
+  sustained_samples: number;
+  cooldown_sec: number;
+  enabled: boolean;
+  channels: { kind: string; target: string; enabled: boolean }[];
+  last_fired_at: string | null;
+  created_at: string;
+}
+
+export interface MetricAlert {
+  id: string;
+  rule_id: string | null;
+  published_server_id: string | null;
+  profile_id: string | null;
+  metric: string;
+  value: number;
+  threshold: number;
+  severity: string;
+  message: string;
+  created_at: string;
+  acknowledged_at: string | null;
+  acknowledged_by: string | null;
+}
+
+export interface SshCertificate {
+  id: string;
+  profile_id: string | null;
+  name: string;
+  key_id: string;
+  principals: string[];
+  certificate_path: string | null;
+  public_key_path: string | null;
+  serial: number | null;
+  valid_after: string | null;
+  valid_before: string | null;
+  days_left: number | null;
+  status: string;
+  issued_by: string;
+  revoked_at: string | null;
+  meta: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface SessionRecording {
+  id: string;
+  connection_id: string | null;
+  profile_id: string | null;
+  published_server_id: string | null;
+  lease_id: string | null;
+  actor_type: string;
+  actor_name: string | null;
+  agent_id: string | null;
+  jump_path: string[];
+  status: string;
+  entry_count: number;
+  byte_count: number;
+  started_at: string;
+  ended_at: string | null;
+  entries?: {
+    at: string;
+    command: string;
+    status: string | null;
+    exit_code: number | null;
+    duration_ms: number | null;
+    stdout: string;
+    stderr: string;
+    truncated: boolean;
+  }[];
+}
+
+export interface DecommissionJob {
+  id: string;
+  profile_id: string;
+  profile_name: string | null;
+  status: string;
+  reason: string | null;
+  requested_by: string;
+  steps: { stage: string; at: string; detail: string }[];
+  archive_path: string | null;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface HostKeyRecord {
+  id: string;
+  hostname: string;
+  port: number;
+  key_type: string | null;
+  fingerprint: string | null;
+  previous_fingerprint: string | null;
+  status: string;
+  first_seen: string | null;
+  last_seen: string | null;
+  changed_at: string | null;
+  approved_at: string | null;
+  approved_by: string | null;
+  meta: Record<string, unknown>;
+}
+
+export interface AddressChange {
+  profile_id: string;
+  profile_name: string | null;
+  hostname: string | null;
+  addresses: string[];
+  previous_addresses: string[];
+  changed: boolean;
+  last_checked_at: string | null;
+  last_changed_at: string | null;
+  acknowledged_at: string | null;
+  note: string | null;
+}
+
+export interface PreflightCheck {
+  id: string;
+  label: string;
+  status: "ok" | "warn" | "failed";
+  detail: string;
+}
+
+export interface PreflightResult {
+  profile_id: string;
+  checks: PreflightCheck[];
+  summary: { ok: number; warnings: number; failed: number };
+  jump_path: string[];
+  generated_at: string;
 }
 
 export interface AppSettings {
@@ -517,6 +920,56 @@ export interface AppSettings {
   service_use_sudo: boolean;
   mcp_idempotency_ttl_sec: number;
   file_read_max_bytes: number;
+  fleet_enabled: boolean;
+  fleet_default_environment: string;
+  fleet_import_max_rows: number;
+  fleet_discovery_max_hosts: number;
+  fleet_discovery_timeout_ms: number;
+  fleet_discovery_ports: number[];
+  fleet_discovery_private_only: boolean;
+  fleet_preflight_timeout_sec: number;
+  fleet_credential_warn_days: number;
+  fleet_certificate_warn_days: number;
+  fleet_certificate_default_ttl_sec: number;
+  fleet_ssh_ca_key_path: string;
+  fleet_session_recording: boolean;
+  fleet_session_recording_max_entries: number;
+  fleet_agent_forwarding_allowed: boolean;
+  fleet_blueprint_apply_requires_approval: boolean;
+  fleet_metrics_enabled: boolean;
+  fleet_metrics_interval_sec: number;
+  fleet_address_check_interval_sec: number;
+  fleet_alerts_enabled: boolean;
+  fleet_runbook_max_chars: number;
+  fleet_environment_guards: Record<string, EnvironmentGuard>;
+  workflow_max_parallel_nodes: number;
+  workflow_max_duration_sec: number;
+  workflow_concurrency_default: number;
+  workflow_smtp_host: string;
+  workflow_smtp_port: number;
+  workflow_smtp_user: string;
+  workflow_smtp_password_secret: string;
+  workflow_smtp_from: string;
+  workflow_smtp_tls: boolean;
+  observability_enabled: boolean;
+  observability_trace_sample_rate: number;
+  observability_trace_retention_days: number;
+  observability_max_spans_per_trace: number;
+  prometheus_enabled: boolean;
+  prometheus_namespace: string;
+  alert_delivery_timeout_sec: number;
+  slo_default_window_days: number;
+  anomaly_sigma_threshold: number;
+  anomaly_min_samples: number;
+  cost_rate_per_minute: number;
+  cost_workflow_run: number;
+  cost_currency: string;
+  forecast_horizon_days: number;
+  forecast_window_days: number;
+  forecast_min_points: number;
+  log_tail_max_lines: number;
+  siem_export_format: string;
+  audit_chain_enabled: boolean;
   app_version: string;
   data_dir: string;
   mcp_url: string;
@@ -660,9 +1113,20 @@ export type WFNodeType =
   | "local_build"
   | "variable"
   | "condition"
+  | "switch"
   | "delay"
   | "note"
-  | "validation";
+  | "validation"
+  | "loop"
+  | "pool_loop"
+  | "subworkflow"
+  | "approval"
+  | "http"
+  | "database_query"
+  | "notification"
+  | "wait"
+  | "artifact"
+  | "compensation";
 
 export interface WFNode {
   id: string;
@@ -678,6 +1142,7 @@ export interface WFEdge {
   sourceHandle?: string | null;
   targetHandle?: string | null;
   label?: string;
+  data?: Record<string, unknown>;
 }
 
 export interface WFVariableDef {
@@ -697,6 +1162,13 @@ export interface Workflow {
   variables: WFVariableDef[];
   tags: string[];
   template_key: string | null;
+  version?: number;
+  published?: boolean;
+  published_version?: number | null;
+  inputs?: WFVariableDef[];
+  outputs?: Record<string, unknown>;
+  limits?: Record<string, unknown>;
+  concurrency_group?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -709,6 +1181,10 @@ export interface WorkflowSummary {
   node_count: number;
   variable_count: number;
   template_key: string | null;
+  version?: number;
+  published?: boolean;
+  published_version?: number | null;
+  concurrency_group?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -735,21 +1211,528 @@ export interface WorkflowExecution {
   id: string;
   workflow_id: string;
   workflow_name: string | null;
+  workflow_version?: number | null;
   target_connection_id: string | null;
   target_published_server_id: string | null;
   target_label: string | null;
-  status: WorkflowStatus;
-  variables: Record<string, string>;
+  status: WorkflowStatus | "PAUSED" | "WAITING_APPROVAL" | "INTERRUPTED";
+  variables: Record<string, unknown>;
   logs: WFNodeLog[];
   error: string | null;
   triggered_by: string;
+  trigger?: string;
+  dry_run?: boolean;
+  mode?: string;
+  checkpoint?: Record<string, unknown>;
+  outputs?: Record<string, unknown>;
+  artifacts?: { name: string; path: string; size_bytes: number; sha256: string; node_id: string }[];
+  compensations?: { node_id: string; command: string; status: string; at: string }[];
+  metrics?: Record<string, unknown>;
+  parent_execution_id?: string | null;
+  resumed_from?: string | null;
+  pause_requested?: boolean;
+  step_mode?: boolean;
+  concurrency_group?: string | null;
+  limits?: Record<string, unknown>;
   started_at: string;
   completed_at: string | null;
   created_at: string;
+}
+
+export interface WorkflowVersion {
+  id: string;
+  workflow_id: string;
+  version: number;
+  name: string;
+  description: string | null;
+  nodes: WFNode[];
+  edges: WFEdge[];
+  variables: WFVariableDef[];
+  inputs: WFVariableDef[];
+  outputs: Record<string, unknown>;
+  limits: Record<string, unknown>;
+  concurrency_group: string | null;
+  notes: string | null;
+  created_by: string;
+  created_at: string;
+  published_at: string | null;
+}
+
+export interface WorkflowTrigger {
+  id: string;
+  workflow_id: string;
+  name: string;
+  kind: "webhook" | "cron" | "git" | "file" | "mcp" | "cli";
+  config: Record<string, unknown>;
+  secret: string | null;
+  enabled: boolean;
+  last_fired_at: string | null;
+  next_run_at: string | null;
+  created_at: string;
+}
+
+export interface WorkflowSecret {
+  id: string;
+  name: string;
+  description: string | null;
+  created_by: string;
+  updated_at: string;
+}
+
+export interface WorkflowHttpAuth {
+  id: string;
+  name: string;
+  kind: string;
+  username: string | null;
+  header_name: string | null;
+  description: string | null;
+  updated_at: string;
+}
+
+export interface WorkflowSnippet {
+  id: string;
+  name: string;
+  category: string;
+  description: string | null;
+  node: Record<string, unknown>;
+  tags: string[];
+  created_at: string;
+}
+
+export interface WorkflowApproval {
+  id: string;
+  execution_id: string;
+  node_id: string;
+  node_label: string | null;
+  status: string;
+  payload: Record<string, unknown>;
+  requested_at: string;
+}
+
+export interface WorkflowDiff {
+  left: { id: string; status: string; duration?: number };
+  right: { id: string; status: string; duration?: number };
+  differences: {
+    node_id: string;
+    label: string | null;
+    left_status: string | null;
+    right_status: string | null;
+    left_output: string | null;
+    right_output: string | null;
+    left_error: string | null;
+    right_error: string | null;
+  }[];
+  same_status: boolean;
 }
 
 export interface LiveEvent {
   type: string;
   payload: Record<string, unknown>;
   timestamp?: string;
+}
+
+// ── Observability (OBS-01..OBS-16) ───────────────────────────────────────────
+
+export interface TraceSummary {
+  trace_id: string;
+  name: string;
+  component: string;
+  status: string;
+  start_at: string;
+  duration_ms: number;
+  span_count: number;
+  error_count: number;
+  agent_id: string | null;
+  actor_name: string | null;
+  correlation_id: string | null;
+  attributes: Record<string, unknown>;
+}
+
+export interface TraceSpan {
+  id: string;
+  trace_id: string;
+  span_id: string;
+  parent_span_id: string | null;
+  name: string;
+  kind: string;
+  component: string;
+  status: string;
+  start_at: string;
+  end_at: string;
+  duration_ms: number;
+  offset_ms: number;
+  actor_type: string;
+  actor_name: string | null;
+  agent_id: string | null;
+  lease_id: string | null;
+  published_server_id: string | null;
+  workflow_execution_id: string | null;
+  correlation_id: string | null;
+  attributes: Record<string, unknown>;
+  events: Record<string, unknown>[];
+}
+
+export interface TraceDetail {
+  trace_id: string;
+  found: boolean;
+  name: string;
+  status: string;
+  start_at: string;
+  duration_ms: number;
+  spans: TraceSpan[];
+}
+
+export interface TraceStats {
+  components: Record<string, number>;
+  statuses: Record<string, number>;
+  p95_ms: number;
+  slowest_ms: number;
+  since: string;
+}
+
+export interface TimelineEvent {
+  id: string;
+  kind: string;
+  ts: string;
+  severity: string;
+  title: string;
+  detail: string;
+  actor: string;
+  category: string;
+  correlation_id: string | null;
+  ref_id: string;
+  published_server_id: string | null;
+  profile_id: string | null;
+  payload: Record<string, unknown> | null;
+}
+
+export interface IncidentTimeline {
+  events: TimelineEvent[];
+  counts: Record<string, number>;
+  since: string;
+  until: string;
+  filters: Record<string, string | null>;
+}
+
+export interface CorrelationResult {
+  correlation_id: string;
+  found: boolean;
+  audit: LogEntry[];
+  commands: CommandRecord[];
+  workflows: {
+    id: string;
+    workflow_id: string;
+    status: string;
+    trigger: string;
+    triggered_by: string;
+    started_at: string;
+    completed_at: string | null;
+  }[];
+  leases: {
+    id: string;
+    published_server_id: string;
+    agent_id: string;
+    status: string;
+    mode: string;
+    issued_at: string;
+    expires_at: string;
+  }[];
+  traces: string[];
+  spans: TraceSpan[];
+  timeline: TimelineEvent[];
+}
+
+export interface CommandRecord {
+  id?: string;
+  command_id: string;
+  connection_id: string | null;
+  published_server_id: string | null;
+  lease_id?: string | null;
+  agent_id?: string | null;
+  actor_type?: string;
+  mode?: string;
+  command_preview: string;
+  status: string;
+  exit_code: number | null;
+  duration_ms: number;
+  stdout_bytes?: number;
+  stderr_bytes?: number;
+  truncated?: boolean;
+  created_at: string;
+}
+
+export interface SloStatus {
+  attainment: number;
+  target: number;
+  status: string;
+  total: number;
+  good: number;
+  bad: number;
+  error_budget_total: number;
+  budget_consumed: number;
+  budget_remaining: number;
+  burn_rate: number;
+  trend: { bucket: string; attainment: number; total: number }[];
+  since: string;
+  generated_at: string;
+  p50_ms?: number;
+  p95_ms?: number;
+  threshold_ms?: number;
+  p95_wait_sec?: number;
+  threshold_sec?: number;
+}
+
+export interface ServiceObjective {
+  id: string;
+  name: string;
+  description: string | null;
+  kind: string;
+  target: number;
+  threshold_ms: number;
+  threshold_sec: number;
+  window_days: number;
+  scope: Record<string, unknown>;
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+  status?: SloStatus;
+}
+
+export interface AnomalyItem {
+  kind: string;
+  published_server_id?: string;
+  alias?: string;
+  metric: string;
+  observed: number;
+  baseline: number;
+  deviation: number;
+  zscore: number;
+  direction: string;
+  severity: string;
+  samples: number;
+  observed_at: string;
+}
+
+export interface AnomalyResult {
+  items: AnomalyItem[];
+  sigma: number;
+  min_samples: number;
+  generated_at: string;
+}
+
+export interface CostEntry {
+  name: string;
+  commands: number;
+  duration_ms: number;
+  duration_minutes: number;
+  output_bytes: number;
+  leases: number;
+  workflow_runs: number;
+  estimated_cost: number;
+}
+
+export interface CostAttribution {
+  currency: string;
+  rate_per_minute: number;
+  workflow_run_rate: number;
+  window_days: number;
+  since: string;
+  total_estimated_cost: number;
+  agents: CostEntry[];
+  servers: CostEntry[];
+  workflows: CostEntry[];
+  generated_at: string;
+}
+
+export interface LatencySummary {
+  count: number;
+  avg_ms: number;
+  min_ms: number;
+  max_ms: number;
+  p50_ms: number;
+  p90_ms: number;
+  p95_ms: number;
+  p99_ms: number;
+  histogram: { le: number | null; count: number }[];
+}
+
+export interface LatencyReport {
+  window_hours: number;
+  since: string;
+  overall: LatencySummary;
+  by_agent: ({ agent_id: string; agent_name: string } & LatencySummary)[];
+  by_server: ({ published_server_id: string; alias: string } & LatencySummary)[];
+  hourly: { bucket: string; p95_ms: number; count: number }[];
+  generated_at: string;
+}
+
+export interface ContentionReport {
+  window_days: number;
+  since: string;
+  queue: {
+    requests: number;
+    waiting: number;
+    granted: number;
+    cancelled: number;
+    expired: number;
+    avg_wait_sec: number;
+    p95_wait_sec: number;
+    max_wait_sec: number;
+  };
+  leases: {
+    total: number;
+    preemptions: number;
+    break_glass: number;
+    shared_read: number;
+    held_hours: number;
+  };
+  servers: {
+    published_server_id: string | null;
+    alias: string;
+    requests: number;
+    granted: number;
+    preemptions: number;
+    avg_wait_sec: number;
+    p95_wait_sec: number;
+  }[];
+  generated_at: string;
+}
+
+export interface SavedSearch {
+  id: string;
+  name: string;
+  kind: string;
+  query: Record<string, unknown>;
+  pinned: boolean;
+  owner: string;
+  last_used_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AlertDelivery {
+  id: string | null;
+  alert_id: string | null;
+  rule_id: string | null;
+  channel: string;
+  target: string | null;
+  status: string;
+  error: string | null;
+  detail: Record<string, unknown>;
+  created_at?: string;
+}
+
+export interface AuditIntegrity {
+  valid: boolean;
+  verified: number;
+  total: number;
+  broken: {
+    seq: number;
+    id: string;
+    reason: string;
+    expected?: string;
+    found?: string;
+  } | null;
+  head: { seq: number; entry_hash: string };
+  anchors: {
+    id: string;
+    seq: number;
+    entry_hash: string;
+    actor: string;
+    note: string | null;
+    created_at: string;
+    valid?: boolean;
+    missing?: boolean;
+    pruned?: boolean;
+  }[];
+  algorithm: string;
+  generated_at: string;
+}
+
+export interface RecordingPlayback {
+  recording: Omit<SessionRecording, "entries">;
+  events: {
+    index: number;
+    offset_ms: number;
+    at: string;
+    command: string;
+    status: string;
+    exit_code: number | null;
+    duration_ms: number | null;
+    stdout: string;
+    stderr: string;
+    truncated: boolean;
+  }[];
+  duration_ms: number;
+  asciicast: string;
+}
+
+export interface ForecastItem {
+  published_server_id: string;
+  alias: string;
+  environment: string;
+  metric: string;
+  current: number;
+  slope_per_day: number;
+  projected: number;
+  horizon_days: number;
+  threshold: number;
+  days_to_threshold: number | null;
+  confidence: number;
+  samples: number;
+  observed_at: string;
+  days_until_full?: number | null;
+  free_gb?: number;
+  total_gb?: number;
+}
+
+export interface ForecastReport {
+  horizon_days: number;
+  window_days: number;
+  min_points: number;
+  items: ForecastItem[];
+  generated_at: string;
+}
+
+export interface ObservabilityOverview {
+  traces_24h: number;
+  trace_errors_24h: number;
+  open_alerts: number;
+  alert_deliveries_24h: number;
+  failed_deliveries_24h: number;
+  slos: number;
+  slos_at_risk: number;
+  anomalies: AnomalyItem[];
+  anomaly_count: number;
+  recordings_24h: number;
+  saved_searches: number;
+  audit_head: { seq: number; entry_hash: string } | null;
+  audit_anchors: number;
+  average_cpu: number;
+  average_mem: number;
+  average_disk: number;
+  slo_cards: {
+    id: string;
+    name: string;
+    kind: string;
+    target: number;
+    attainment: number;
+    budget_remaining: number;
+    status: string;
+  }[];
+  generated_at: string;
+}
+
+export interface LogTailResult {
+  published_server_id: string;
+  alias: string | null;
+  source: string;
+  command: string;
+  count: number;
+  lines: string[];
+  stderr: string;
+  status: string | null;
+  exit_code: number | null;
+  truncated: boolean;
+  collected_at: string;
 }

@@ -125,3 +125,31 @@ Out of scope by default:
 ## Reporting
 
 This is a personal local tool. If it is adapted for a team, add an authentication layer, TLS, per-user accounts, and a security review before exposing it beyond loopback.
+
+## Fleet trust controls
+
+- Imports are previews; nothing is created until the operator commits.
+- Discovery jobs are created as `PENDING_APPROVAL`, are private-range-only by default, and never auto-trust findings.
+- Host-key changes stop the connection and open a trust review; approving re-pins on the next connection.
+- Environment guards require approval for production mutations by default and are enforced in the agent operations layer.
+- Session recordings capture command text, exit status, and jump paths; they can be disabled in Settings.
+- Decommissioning archives profile, runbook, inventory, desired-state, and topology data before revoking access.
+
+## Workflow trust controls
+- Approval nodes pause the execution and require an explicit operator decision.
+- Workflow secrets are encrypted at rest and resolved only at runtime; they are never included in the graph or returned by the API.
+- HTTP auth profiles are referenced by name and their secret values are never returned.
+- Dry runs mark side-effecting nodes as mocked and perform no command, upload, HTTP, database, notification, or sub-workflow execution.
+- Replays reuse recorded node outputs and do not repeat side effects.
+- Webhook triggers are bound to a generated secret token.
+
+## Observability trust controls
+
+- The Prometheus endpoint is loopback-only and enabled by default; it can be disabled in Settings.
+- Trace attributes are redacted by the audit redactor before persistence; command text is never copied into span attributes.
+- The audit hash chain is SHA-256 with a sequence and previous-hash link. Anchors record the current head so later deletion or edits are detectable.
+- Alert delivery errors are recorded as failed deliveries instead of being swallowed.
+- Log tail is operator-only and constrained to journald units, file paths, or container names; agents need a lease with the `observe` capability.
+- SIEM export includes the audit sequence and entry hash, so downstream systems can verify the same chain.
+- Observability retention is bounded by `observability_trace_retention_days` and the hourly housekeeping sweep.
+

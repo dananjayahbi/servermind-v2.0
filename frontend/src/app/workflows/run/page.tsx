@@ -20,6 +20,8 @@ import {
   RotateCcw,
   Server,
   Square,
+  Pause,
+  StepForward,
   TerminalSquare,
   Timer,
   XCircle,
@@ -174,12 +176,39 @@ export default function WorkflowRunPage() {
     onError: (err) => toast.error(errorMessage(err)),
   });
 
+  const pause = useMutation({
+    mutationFn: (id: string) => apiPost(`/api/v1/executions/${id}/pause`),
+    onSuccess: () => {
+      client.invalidateQueries({ queryKey: ["executions"] });
+      toast.success("Execution paused");
+    },
+    onError: (err) => toast.error(errorMessage(err)),
+  });
+
+  const resume = useMutation({
+    mutationFn: (id: string) => apiPost(`/api/v1/executions/${id}/resume`),
+    onSuccess: () => {
+      client.invalidateQueries({ queryKey: ["executions"] });
+      toast.success("Execution resumed");
+    },
+    onError: (err) => toast.error(errorMessage(err)),
+  });
+
+  const step = useMutation({
+    mutationFn: (id: string) => apiPost(`/api/v1/executions/${id}/step`),
+    onSuccess: () => {
+      client.invalidateQueries({ queryKey: ["executions"] });
+      toast.success("Stepping one node");
+    },
+    onError: (err) => toast.error(errorMessage(err)),
+  });
+
   const current = execution.data;
   const logs = current?.logs ?? [];
   const completed = logs.filter((log) => ["success", "failed", "skipped"].includes(log.status)).length;
   const total = logs.length || Math.max(0, (workflow.data?.nodes.length ?? 1) - 1);
   const progress = current?.status === "SUCCEEDED" ? 100 : total ? Math.round((completed / total) * 100) : 0;
-  const running = current?.status === "RUNNING" || current?.status === "PENDING";
+  const running = current?.status === "RUNNING" || current?.status === "PENDING" || current?.status === "WAITING_APPROVAL" || current?.status === "PAUSED";
 
   if (workflowId && workflow.isLoading) {
     return <RunPageSkeleton />;
@@ -225,9 +254,23 @@ export default function WorkflowRunPage() {
               <Button variant="secondary"><Zap size={14} /> Parallel</Button>
             </Link>
             {running ? (
-              <Button variant="danger" onClick={() => current && cancel.mutate(current.id)} loading={cancel.isPending}>
-                <Square size={13} /> Cancel run
-              </Button>
+              <>
+                {current?.status === "PAUSED" ? (
+                  <Button variant="secondary" onClick={() => resume.mutate(current.id)} loading={resume.isPending}>
+                    <Play size={13} /> Resume
+                  </Button>
+                ) : (
+                  <Button variant="secondary" onClick={() => current && pause.mutate(current.id)} loading={pause.isPending}>
+                    <Pause size={13} /> Pause
+                  </Button>
+                )}
+                <Button variant="secondary" onClick={() => current && step.mutate(current.id)} loading={step.isPending}>
+                  <StepForward size={13} /> Step
+                </Button>
+                <Button variant="danger" onClick={() => current && cancel.mutate(current.id)} loading={cancel.isPending}>
+                  <Square size={13} /> Cancel run
+                </Button>
+              </>
             ) : (
               <Button onClick={() => run.mutate()} loading={run.isPending} disabled={!selectedTargets.length || !targets.length}>
                 <Play size={14} /> {parallel ? `Run ${selectedTargets.length || ""} targets` : "Run workflow"}

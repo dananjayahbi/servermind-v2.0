@@ -29,6 +29,7 @@ from servermind.core.errors import (
     NotFoundError,
     QueueEntryNotFoundError,
     ServerBusyError,
+    ServerMaintenanceError,
     ServerPoolEmptyError,
     ServerPoolNotFoundError,
     ServerUnavailableError,
@@ -1219,6 +1220,27 @@ class LeaseService:
         now: datetime,
     ) -> tuple[dict[str, Any] | None, dict[str, Any] | None, dict[str, Any] | None]:
         self._server_ready(published)
+        if not break_glass:
+            profile = getattr(published, "profile", None)
+            until = getattr(profile, "maintenance_until", None) if profile else None
+            if until is not None and until.tzinfo is None:
+                until = until.replace(tzinfo=UTC)
+            in_maintenance = bool(
+                profile is not None
+                and getattr(profile, "maintenance_mode", False)
+                and (until is None or until > now)
+            )
+            if in_maintenance:
+                raise ServerMaintenanceError(
+                    f"Server '{published.alias}' is in maintenance mode",
+                    details={
+                        "server": published.alias,
+                        "profile_id": published.profile_id,
+                        "maintenance_until": until.isoformat() if until else None,
+                        "note": getattr(profile, "maintenance_note", None),
+                        "remediation": "Retry after the maintenance window ends.",
+                    },
+                )
         ttl_info = resolve_ttl(
             self.settings,
             server_class=self._server_class(published),
@@ -1978,6 +2000,17 @@ class LeaseService:
                 seen.add(published.id)
                 self._server_ready(published)
                 self._assert_schedule(published, now=now, break_glass=False)
+                profile = getattr(published, "profile", None)
+                until = getattr(profile, "maintenance_until", None) if profile else None
+                if until is not None and until.tzinfo is None:
+                    until = until.replace(tzinfo=UTC)
+                if profile is not None and getattr(profile, "maintenance_mode", False) and (
+                    until is None or until > now
+                ):
+                    raise LeaseBundleError(
+                        f"Server '{published.alias}' is in maintenance mode",
+                        details={"server": published.alias},
+                    )
                 ttl_info = resolve_ttl(
                     self.settings,
                     server_class=self._server_class(published),

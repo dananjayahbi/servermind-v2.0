@@ -76,6 +76,133 @@ def test_agent_scopes_are_enforced(client: TestClient):
     assert denied.json()["error"]["code"] in {"FORBIDDEN", "TOOL_NOT_ALLOWED"}
 
 
+def test_fleet_api_smoke(client: TestClient):
+    headers = _token(client)
+    profile = client.post(
+        "/api/v1/profiles",
+        headers=headers,
+        json={
+            "display_name": "Fleet API host",
+            "hostname": "10.0.0.50",
+            "port": 22,
+            "username": "deploy",
+            "auth_method": "password",
+            "password": "secret",
+            "environment": "prod",
+        },
+    )
+    assert profile.status_code == 201, profile.text
+    profile_id = profile.json()["id"]
+    assert client.get("/api/v1/fleet/overview", headers=headers).status_code == 200
+    health = client.get("/api/v1/fleet/health", headers=headers)
+    assert health.status_code == 200
+    assert health.json()["servers"][0]["environment"] == "prod"
+    group = client.post(
+        "/api/v1/fleet/groups",
+        headers=headers,
+        json={"name": "prod-web", "member_ids": [profile_id]},
+    )
+    assert group.status_code == 201, group.text
+    preview = client.post(
+        "/api/v1/fleet/imports/preview",
+        headers=headers,
+        json={
+            "source": "csv",
+            "content": "name,host,user,key\ncsv-host,10.0.0.60,deploy,/keys/csv\n",
+        },
+    )
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["summary"]["valid"] == 1
+    discovery = client.post(
+        "/api/v1/fleet/discovery",
+        headers=headers,
+        json={"cidr": "192.168.50.0/30", "ports": [22]},
+    )
+    assert discovery.status_code == 201, discovery.text
+    assert discovery.json()["status"] == "PENDING_APPROVAL"
+    maintenance = client.post(
+        f"/api/v1/profiles/{profile_id}/maintenance",
+        headers=headers,
+        json={"enabled": True, "note": "test"},
+    )
+    assert maintenance.status_code == 200
+    assert maintenance.json()["maintenance_mode"] is True
+
+
+def test_workflow_automation_api(client: TestClient):
+    headers = _token(client)
+    profile = client.post(
+        "/api/v1/profiles",
+        headers=headers,
+        json={
+            "display_name": "Workflow API host",
+            "hostname": "127.0.0.1",
+            "port": 2222,
+            "username": "deploy",
+            "auth_method": "password",
+            "password": "secret",
+        },
+    )
+    assert profile.status_code == 201
+    workflow = client.post(
+        "/api/v1/workflows",
+        headers=headers,
+        json={
+            "name": "API automation",
+            "nodes": [
+                {
+                    "id": "start",
+                    "type": "trigger",
+                    "position": {"x": 0, "y": 0},
+                    "data": {"label": "Start"},
+                },
+                {
+                    "id": "cmd",
+                    "type": "command",
+                    "position": {"x": 200, "y": 0},
+                    "data": {"label": "Echo", "command": "echo api"},
+                },
+            ],
+            "edges": [{"id": "e1", "source": "start", "target": "cmd"}],
+            "variables": [],
+            "inputs": [],
+            "outputs": {"message": "{{node.cmd.output}}"},
+            "limits": {"max_parallel_nodes": 2},
+        },
+    )
+    assert workflow.status_code == 201, workflow.text
+    workflow_id = workflow.json()["id"]
+    published = client.post(
+        f"/api/v1/workflows/{workflow_id}/publish",
+        headers=headers,
+        json={"notes": "api"},
+    )
+    assert published.status_code == 200, published.text
+    versions = client.get(f"/api/v1/workflows/{workflow_id}/versions", headers=headers)
+    assert versions.status_code == 200
+    assert versions.json()[0]["version"] == 2
+    secret = client.post(
+        "/api/v1/workflow-secrets",
+        headers=headers,
+        json={"name": "API_SECRET", "value": "hidden"},
+    )
+    assert secret.status_code == 201, secret.text
+    listed = client.get("/api/v1/workflow-secrets", headers=headers)
+    assert listed.status_code == 200
+    assert listed.json()[0]["name"] == "API_SECRET"
+    trigger = client.post(
+        f"/api/v1/workflows/{workflow_id}/triggers",
+        headers=headers,
+        json={"name": "hook", "kind": "webhook", "config": {}},
+    )
+    assert trigger.status_code == 201, trigger.text
+    assert trigger.json()["secret"]
+    snippets = client.get("/api/v1/workflow-snippets", headers=headers)
+    assert snippets.status_code == 200
+    approvals = client.get("/api/v1/workflow-approvals", headers=headers)
+    assert approvals.status_code == 200
+
+
 def test_mcp_requires_agent_key(client: TestClient):
     headers = _token(client)
     agent = client.post(

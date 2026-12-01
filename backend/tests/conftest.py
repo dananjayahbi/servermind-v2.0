@@ -19,14 +19,18 @@ from servermind.services.audit import AuditService
 from servermind.services.commands import CommandService
 from servermind.services.context import ContextService
 from servermind.services.federation import PeerDirectory
+from servermind.services.fleet import FleetService
 from servermind.services.idempotency import IdempotencyService
 from servermind.services.leases import LeaseService
+from servermind.services.observability import ObservabilityService
 from servermind.services.profiles import ProfileService
 from servermind.services.published import PublishedService
 from servermind.services.settings import SettingsService
 from servermind.services.tunnels import TunnelService
 from servermind.services.uploads import UploadService
+from servermind.services.workflows import WorkflowService
 from servermind.ssh.types import CommandResult, UploadResult
+from servermind.workflows.engine import WorkflowEngine
 
 
 class FakeConnection:
@@ -156,6 +160,17 @@ def services(config: RuntimeConfig):
     )
     access = AccessRequestService(published=published, broker=broker, audit=audit)
     agents = AgentService()
+    fleet = FleetService(
+        profiles=profiles,
+        published=published,
+        runtime=runtime,
+        broker=broker,
+        audit=audit,
+        settings=settings,
+        data_root=paths.root,
+        known_hosts_path=paths.known_hosts,
+        leases=leases,
+    )
     commands = CommandService(
         runtime=runtime,
         leases=leases,
@@ -163,7 +178,10 @@ def services(config: RuntimeConfig):
         broker=broker,
         audit=audit,
         settings=settings,
+        fleet=fleet,
     )
+    fleet.commands = commands
+    published.fleet = fleet
     uploads = UploadService(
         artifacts_dir=paths.artifacts,
         data_dir=paths.root,
@@ -175,10 +193,39 @@ def services(config: RuntimeConfig):
     )
     tunnels = TunnelService(runtime=runtime, broker=broker, audit=audit)
     leases.tunnels = tunnels
+    workflow_engine = WorkflowEngine(
+        runtime=runtime,
+        uploads=uploads,
+        published=published,
+        broker=broker,
+        audit=audit,
+        settings=settings,
+        artifacts_dir=paths.artifacts / "workflows",
+    )
+    workflows = WorkflowService(
+        runtime=runtime,
+        engine=workflow_engine,
+        published=published,
+        uploads=uploads,
+        broker=broker,
+        audit=audit,
+        settings=settings,
+        box=box,
+    )
     approvals = ApprovalService(broker=broker, audit=audit)
     idempotency = IdempotencyService()
     context = ContextService(broker=broker)
     federation = PeerDirectory(paths.root / "peers.json")
+    observability = ObservabilityService(
+        settings=settings,
+        broker=broker,
+        audit=audit,
+        commands=commands,
+        published=published,
+        fleet=fleet,
+        secret_resolver=workflows.resolve_secret,
+    )
+    fleet.alert_dispatcher = observability.dispatch_alert
     yield {
         "paths": paths,
         "audit": audit,
@@ -189,11 +236,15 @@ def services(config: RuntimeConfig):
         "leases": leases,
         "access": access,
         "agents": agents,
+        "fleet": fleet,
         "commands": commands,
+        "workflow_engine": workflow_engine,
+        "workflows": workflows,
         "uploads": uploads,
         "tunnels": tunnels,
         "approvals": approvals,
         "idempotency": idempotency,
         "context": context,
         "federation": federation,
+        "observability": observability,
     }

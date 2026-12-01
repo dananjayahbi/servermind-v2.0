@@ -60,6 +60,9 @@ Call `get_capabilities` first. It returns the profile, scopes, allowed tools, li
 | `complete_lease_handoff` | Complete an approved handoff |
 | `get_lease_analytics` | Utilization, wait, contention, and heatmap analytics |
 | `list_server_pools` | Pools, members, and capacity |
+| `get_fleet_health` | Health scores, trust badges, and risk factors |
+| `list_server_groups` | Groups and their members |
+| `get_server_runbooks` | Runbooks attached to a published server |
 
 ### Commands
 
@@ -110,6 +113,19 @@ Call `get_capabilities` first. It returns the profile, scopes, allowed tools, li
 | `clear_workspace_context` | Delete persisted context |
 | `list_gateways` | Local and peer gateways |
 | `call_peer_tool` | Call an allowlisted tool on a peer gateway |
+| `list_workflows` | Published workflows and their input contracts |
+| `run_workflow` | Start a published workflow with an active lease, with dry run |
+
+### Observability
+
+| Tool | Purpose |
+|---|---|
+| `list_traces` | Recent traces with duration, status, component, and correlation id |
+| `get_trace` | Ordered span waterfall for one trace |
+| `search_correlation` | Follow one correlation id across audit, commands, leases, workflows, and spans |
+| `tail_server_logs` | Read journald, file, or container logs on a leased server |
+
+Trace tools need the `observability:read` scope. `tail_server_logs` needs `logs:read` plus a lease with the `observe` capability.
 
 ## Safety controls
 

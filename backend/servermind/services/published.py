@@ -38,6 +38,14 @@ def _iso(value: datetime | None) -> str | None:
     return value.astimezone(UTC).isoformat()
 
 
+def _aware(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value
+
+
 class PublishedService:
     def __init__(
         self,
@@ -53,6 +61,7 @@ class PublishedService:
         self.broker = broker
         self.audit = audit
         self.settings = settings
+        self.fleet = None
         self._lock = threading.RLock()
         runtime.add_state_listener(self._on_connection_state)
 
@@ -135,8 +144,25 @@ class PublishedService:
                 "username": profile.username if profile else None,
                 "color": profile.color if profile else "teal",
                 "server_class": getattr(profile, "server_class", None) if profile else None,
+                "environment": getattr(profile, "environment", "dev") if profile else None,
                 "tags": list(profile.tags or []) if profile else [],
+                "bastion_profile_id": getattr(profile, "bastion_profile_id", None) if profile else None,
+                "credential_expires_at": _iso(getattr(profile, "credential_expires_at", None)) if profile else None,
+                "certificate_expires_at": _iso(getattr(profile, "certificate_expires_at", None)) if profile else None,
+                "agent_forwarding": getattr(profile, "agent_forwarding", "disabled") if profile else "disabled",
             },
+            "maintenance": bool(
+                getattr(profile, "maintenance_mode", False)
+                and (
+                    getattr(profile, "maintenance_until", None) is None
+                    or (_aware(getattr(profile, "maintenance_until", None)) or datetime.now(UTC))
+                    > datetime.now(UTC)
+                )
+            )
+            if profile
+            else False,
+            "maintenance_until": _iso(getattr(profile, "maintenance_until", None)) if profile else None,
+            "maintenance_note": getattr(profile, "maintenance_note", None) if profile else None,
             "active_lease": active_lease,
             "shared_leases": shared_leases,
             "queue_length": int(queue_length),
@@ -243,6 +269,7 @@ class PublishedService:
             payload={"alias": alias},
         )
         self.broker.publish(EVENT["PUBLISHED"], {"action": "published", "server": data})
+        self._check_address(profile_id)
         return data
 
     def unpublish(
@@ -305,8 +332,19 @@ class PublishedService:
             new_connection.start()
             row.status = "CONNECTING"
             row.last_error = None
+            profile_id = row.profile_id
             db.flush()
-            return self.to_public(row, db)
+            data = self.to_public(row, db)
+        self._check_address(profile_id)
+        return data
+
+    def _check_address(self, profile_id: str) -> None:
+        if self.fleet is None:
+            return
+        try:
+            self.fleet.check_address(profile_id, actor="system")
+        except Exception:
+            logger.debug("Address check failed for %s", profile_id, exc_info=True)
 
     # ------------------------------------------------------------------
     # State mirroring
@@ -347,6 +385,29 @@ class PublishedService:
             if connection.state == "CONNECTED" and connection.connected_at:
                 row.last_connected_at = datetime.now(UTC)
             data = self.to_public(row, db)
+            profile_id = row.profile_id
+        details = getattr(connection, "error_details", None) or {}
+        if connection.state == "FAULT" and details.get("presented") and self.fleet is not None:
+            try:
+                self.fleet.note_host_key_mismatch(profile_id, details)
+            except Exception:
+                logger.debug("Host key mismatch record failed", exc_info=True)
+        if connection.state == "CONNECTED" and self.fleet is not None:
+            try:
+                client = getattr(connection, "client", None)
+                transport = client.get_transport() if client is not None else None
+                key = transport.get_remote_server_key() if transport else None
+                if key is not None:
+                    from servermind.ssh.connection import fingerprint as _fingerprint
+
+                    self.fleet.record_host_key_for_profile(
+                        profile_id,
+                        _fingerprint(key),
+                        key.get_name(),
+                        actor="system",
+                    )
+            except Exception:
+                logger.debug("Host key pin failed", exc_info=True)
         if changed:
             self.broker.publish(EVENT["PUBLISHED"], {"action": "state", "server": data})
 

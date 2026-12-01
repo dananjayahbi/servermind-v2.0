@@ -82,6 +82,9 @@ class AgentOperations:
         context: ContextService,
         tunnels: TunnelService,
         federation: PeerDirectory,
+        fleet: Any | None = None,
+        workflows: Any | None = None,
+        observability: Any | None = None,
     ) -> None:
         self.agent = agent
         self.published = published
@@ -97,6 +100,9 @@ class AgentOperations:
         self.context = context
         self.tunnels = tunnels
         self.federation = federation
+        self.fleet = fleet
+        self.workflows = workflows
+        self.observability = observability
         self.policy = AgentPolicy(agent, settings)
 
     # ------------------------------------------------------------------
@@ -131,6 +137,40 @@ class AgentOperations:
 
     def _schedule(self, lease: dict[str, Any]) -> dict[str, Any]:
         return self.leases.assert_schedule(lease)
+
+    def _write_gate(
+        self,
+        lease: dict[str, Any],
+        tool: str,
+        *,
+        approval_id: str | None = None,
+        expected: dict[str, Any] | None = None,
+    ) -> None:
+        if self.fleet is None:
+            return
+        self.fleet.assert_published_writable(
+            lease["published_server_id"], break_glass=bool(lease.get("is_break_glass"))
+        )
+        guard = self.fleet.environment_guard_for_published(
+            lease["published_server_id"], tool
+        )
+        if guard.get("require_approval") and not self.policy.can_auto_approve:
+            if approval_id:
+                self.approvals.consume(
+                    self.agent, approval_id, action=tool, expected=expected or {}
+                )
+            else:
+                raise ApprovalRequiredError(
+                    f"{guard['environment']} changes require operator approval",
+                    details={
+                        "tool": tool,
+                        "environment": guard["environment"],
+                        "remediation": (
+                            "Call request_approval for this action, then retry with the approved "
+                            "approval_id."
+                        ),
+                    },
+                )
 
     @staticmethod
     def _safe_remote(path: str) -> str:
@@ -805,6 +845,34 @@ class AgentOperations:
         pools = await asyncio.to_thread(self.leases.list_pools)
         return self._finish("list_server_pools", {"pools": pools})
 
+    async def get_fleet_health(self, *, environment: str | None = None) -> dict[str, Any]:
+        self._tool("get_fleet_health")
+        self._scope("servers:read")
+        if self.fleet is None:
+            return self._finish("get_fleet_health", {"servers": [], "counts": {}})
+        data = await asyncio.to_thread(self.fleet.fleet_health, environment=environment)
+        return self._finish("get_fleet_health", data)
+
+    async def list_server_groups(self) -> dict[str, Any]:
+        self._tool("list_server_groups")
+        self._scope("servers:read")
+        if self.fleet is None:
+            return self._finish("list_server_groups", {"groups": []})
+        data = await asyncio.to_thread(self.fleet.list_groups)
+        return self._finish("list_server_groups", {"groups": data})
+
+    async def get_server_runbooks(self, *, server: str) -> dict[str, Any]:
+        self._tool("get_server_runbooks")
+        self._scope("servers:read")
+        if self.fleet is None:
+            raise ValidationError("Fleet management is not available")
+        published = await asyncio.to_thread(self.published.get, server)
+        runbooks = await asyncio.to_thread(self.fleet.list_runbooks, published["profile_id"])
+        return self._finish(
+            "get_server_runbooks",
+            {"server": published["alias"], "runbooks": runbooks},
+        )
+
     # ------------------------------------------------------------------
     # Commands
     # ------------------------------------------------------------------
@@ -893,12 +961,37 @@ class AgentOperations:
             )
         if decision.risk is None or not decision.risk.read_only:
             self._schedule(lease)
-        self._require_approval(
-            tool,
-            decision,
-            approval_id,
-            expected={"script": text} if script else {"command": text},
-        )
+        environment_guard: dict[str, Any] = {}
+        if self.fleet is not None:
+            self.fleet.assert_published_writable(
+                lease["published_server_id"], break_glass=bool(lease.get("is_break_glass"))
+            )
+            environment_guard = self.fleet.environment_guard_for_published(
+                lease["published_server_id"], tool
+            )
+        expected = {"script": text} if script else {"command": text}
+        risk_requires = bool(decision.requires_approval and not self.policy.can_auto_approve)
+        self._require_approval(tool, decision, approval_id, expected=expected)
+        if (
+            environment_guard.get("require_approval")
+            and not risk_requires
+            and not self.policy.can_auto_approve
+        ):
+            if not approval_id:
+                raise ApprovalRequiredError(
+                    f"{environment_guard['environment']} changes require operator approval",
+                    details={
+                        "tool": tool,
+                        "environment": environment_guard["environment"],
+                        "remediation": (
+                            "Call request_approval for this action, then retry with the approved "
+                            "approval_id."
+                        ),
+                    },
+                )
+            self.approvals.consume(
+                self.agent, approval_id, action=tool, expected=expected
+            )
         command_payload = {
             "lease_id": lease_id,
             "text": text,
@@ -1311,6 +1404,7 @@ class AgentOperations:
         local_path: str,
         remote_path: str,
         dry_run: bool = False,
+        approval_id: str | None = None,
         idempotency_key: str | None = None,
         progress: ProgressCallback | None = None,
     ) -> dict[str, Any]:
@@ -1343,6 +1437,12 @@ class AgentOperations:
                 },
             )
         self._schedule(lease)
+        self._write_gate(
+            lease,
+            "upload_file",
+            approval_id=approval_id,
+            expected={"local_path": str(path), "remote_path": remote_path},
+        )
 
         loop = asyncio.get_running_loop()
 
@@ -1498,6 +1598,7 @@ class AgentOperations:
         remote_port: int = 80,
         local_port: int | None = None,
         dry_run: bool = False,
+        approval_id: str | None = None,
         idempotency_key: str | None = None,
     ) -> dict[str, Any]:
         self._tool("start_tunnel")
@@ -1506,6 +1607,12 @@ class AgentOperations:
         lease = self._lease(lease_id, extend=not dry_run, capability="deploy")
         if not dry_run:
             self._schedule(lease)
+            self._write_gate(
+                lease,
+                "start_tunnel",
+                approval_id=approval_id,
+                expected={"remote_port": remote_port},
+            )
         active = await asyncio.to_thread(self.tunnels.active_count, agent_id=self.agent.id)
         limit = int(self.settings.get("agent_max_tunnels_per_agent", 4))
         if active >= limit:
@@ -1585,6 +1692,7 @@ class AgentOperations:
         action: str,
         dry_run: bool = False,
         timeout_sec: int | None = None,
+        approval_id: str | None = None,
         idempotency_key: str | None = None,
     ) -> dict[str, Any]:
         self._tool("service_action")
@@ -1608,6 +1716,12 @@ class AgentOperations:
         )
         if action not in SERVICE_ACTIONS_READ and not dry_run:
             self._schedule(lease)
+            self._write_gate(
+                lease,
+                "service_action",
+                approval_id=approval_id,
+                expected={"unit": unit, "action": action},
+            )
 
         async def action_fn() -> dict[str, Any]:
             data = await self._service_action(
@@ -1690,12 +1804,19 @@ class AgentOperations:
         lease_id: str,
         input: str,
         timeout_sec: int = 60,
+        approval_id: str | None = None,
         idempotency_key: str | None = None,
     ) -> dict[str, Any]:
         self._tool("send_terminal_input")
         self._scope("terminal:input")
         lease = self._lease(lease_id, capability="terminal")
         self._schedule(lease)
+        self._write_gate(
+            lease,
+            "send_terminal_input",
+            approval_id=approval_id,
+            expected={"input": input},
+        )
 
         async def action() -> dict[str, Any]:
             connection = self._connection(lease)
@@ -1982,6 +2103,150 @@ class AgentOperations:
     # ------------------------------------------------------------------
     # Federation
     # ------------------------------------------------------------------
+    async def list_workflows(self) -> dict[str, Any]:
+        self._tool("list_workflows")
+        self._scope("workflows:run")
+        if self.workflows is None:
+            return self._finish("list_workflows", {"workflows": []})
+        data = await asyncio.to_thread(self.workflows.list)
+        published = [item for item in data if item.get("published")]
+        return self._finish("list_workflows", {"workflows": published})
+
+    async def run_workflow(
+        self,
+        *,
+        workflow_id: str,
+        lease_id: str,
+        variables: dict[str, Any] | None = None,
+        dry_run: bool = True,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        self._tool("run_workflow")
+        self._scope("workflows:run")
+        if self.workflows is None:
+            raise ValidationError("Workflow automation is not available")
+        lease = self.leases.require(self.agent, lease_id, extend=not dry_run)
+        published = await asyncio.to_thread(self.published.get, lease["published_server_id"])
+        if self.fleet is not None:
+            self.fleet.assert_published_writable(published["id"], break_glass=False)
+
+        async def action() -> dict[str, Any]:
+            execution = await self.workflows.run(
+                workflow_id=workflow_id,
+                target_connection_id=None,
+                target_published_server_id=published["id"],
+                variables=variables or {},
+                triggered_by=f"agent:{self.agent.name}",
+                dry_run=dry_run,
+                trigger="mcp",
+            )
+            return self._finish(
+                "run_workflow",
+                {
+                    "id": execution["id"],
+                    "status": execution["status"],
+                    "dry_run": dry_run,
+                    "outputs": execution.get("outputs") or {},
+                },
+            )
+
+        return await self._idempotent(
+            "run_workflow",
+            idempotency_key,
+            {
+                "workflow_id": workflow_id,
+                "lease_id": lease_id,
+                "variables": variables or {},
+                "dry_run": dry_run,
+            },
+            action,
+        )
+
+    async def list_traces(
+        self,
+        *,
+        limit: int = 20,
+        component: str | None = None,
+        status: str | None = None,
+    ) -> dict[str, Any]:
+        self._tool("list_traces")
+        self._scope("observability:read")
+        if self.observability is None:
+            return self._finish("list_traces", {"traces": []})
+        traces = await asyncio.to_thread(
+            self.observability.list_traces,
+            limit=max(1, min(limit, 100)),
+            component=component,
+            status=status,
+        )
+        return self._finish("list_traces", {"traces": traces})
+
+    async def get_trace(self, *, trace_id: str) -> dict[str, Any]:
+        self._tool("get_trace")
+        self._scope("observability:read")
+        if self.observability is None:
+            raise ValidationError("Tracing is not available")
+        trace = await asyncio.to_thread(self.observability.get_trace, trace_id)
+        if not trace.get("found"):
+            raise ValidationError("Trace not found", details={"trace_id": trace_id})
+        return self._finish("get_trace", trace)
+
+    async def search_correlation(self, *, correlation_id: str) -> dict[str, Any]:
+        self._tool("search_correlation")
+        self._scope("observability:read")
+        if self.observability is None:
+            raise ValidationError("Correlation search is not available")
+        data = await asyncio.to_thread(self.observability.correlation, correlation_id)
+        return self._finish("search_correlation", data)
+
+    async def tail_server_logs(
+        self,
+        *,
+        lease_id: str,
+        source: str = "journal",
+        lines: int = 200,
+        unit: str | None = None,
+        path: str | None = None,
+        container: str | None = None,
+        grep: str | None = None,
+    ) -> dict[str, Any]:
+        self._tool("tail_server_logs")
+        self._scope("logs:read")
+        if self.observability is None:
+            raise ValidationError("Log tail is not available")
+        lease = self.leases.require(self.agent, lease_id, capability="observe")
+        command = self.observability._tail_command(
+            source=source,
+            lines=max(1, min(int(lines or 200), 2000)),
+            unit=unit,
+            path=path,
+            container=container,
+            grep=grep,
+        )
+        result = await asyncio.to_thread(
+            self.commands.execute_agent,
+            agent=self.agent,
+            lease_id=lease_id,
+            command=command,
+            timeout_sec=30,
+        )
+        output_lines = str(result.get("stdout") or "").splitlines()
+        return self._finish(
+            "tail_server_logs",
+            {
+                "published_server_id": lease["published_server_id"],
+                "alias": lease.get("server_alias"),
+                "source": source,
+                "command": command,
+                "count": len(output_lines),
+                "lines": output_lines,
+                "stderr": str(result.get("stderr") or "")[:4000],
+                "status": result.get("status"),
+                "exit_code": result.get("exit_code"),
+                "truncated": bool(result.get("truncated")),
+            },
+        )
+
     async def list_gateways(self) -> dict[str, Any]:
         self._tool("list_gateways")
         self._scope("federation:call")

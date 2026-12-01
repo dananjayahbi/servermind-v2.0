@@ -129,10 +129,35 @@ Leases are exclusive by default, with shared read-only observers, wait queues, r
 | POST | `/workflows/{id}/duplicate` |
 | POST | `/workflows/{id}/run` |
 | POST | `/workflows/{id}/run-many` |
+| POST | `/workflows/{id}/publish` |
+| GET | `/workflows/{id}/versions` |
+| GET | `/workflows/{id}/versions/{version}` |
+| POST | `/workflows/{id}/versions/{version}/restore` |
 | GET | `/workflows/{id}/executions` |
 | GET | `/executions` |
 | GET/DELETE | `/executions/{id}` |
 | POST | `/executions/{id}/cancel` |
+| POST | `/executions/{id}/pause` |
+| POST | `/executions/{id}/resume` |
+| POST | `/executions/{id}/step` |
+| POST | `/executions/{id}/resume-from-checkpoint` |
+| POST | `/executions/{id}/replay` |
+| GET | `/executions/{id}/diff/{other_id}` |
+| GET | `/workflow-approvals` |
+| POST | `/executions/{id}/approvals/{node_id}` |
+| GET/POST | `/workflow-secrets` |
+| PUT/DELETE | `/workflow-secrets/{id}` |
+| GET/POST | `/workflow-http-auth` |
+| DELETE | `/workflow-http-auth/{id}` |
+| GET/POST | `/workflow-snippets` |
+| DELETE | `/workflow-snippets/{id}` |
+| GET | `/workflow-triggers` |
+| POST | `/workflows/{id}/triggers` |
+| PUT/DELETE | `/workflow-triggers/{id}` |
+| POST | `/workflow-triggers/{id}/fire` |
+| POST | `/workflows/{id}/webhook/{token}` (no operator auth; token-bound) |
+
+Run requests accept `dry_run`, `version`, `use_draft`, `step_mode`, and `limits`. Workflows carry typed `inputs`, an `outputs` contract, `limits`, and a `concurrency_group`. Secrets are referenced as `{{secret.NAME}}` and are never returned by the API.
 
 ## Agent API (mirrors MCP)
 
@@ -164,6 +189,97 @@ Leases are exclusive by default, with shared read-only observers, wait queues, r
 | GET | `/agent/context` |
 
 The `/agent/ops` endpoint accepts `{"method": "<operation>", "args": {...}}` and dispatches only an explicit allowlist of agent operations. It applies the same scopes, argument policies, approvals, idempotency, budgets, and output shaping as the MCP transport.
+
+## Fleet management
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/fleet/overview` | Health, maintenance, alerts, expiring credentials |
+| GET | `/fleet/health?environment=` | Fleet and per-server health scores |
+| GET | `/fleet/servers/{profile_id}/health` | One server's health factors |
+| GET/POST | `/fleet/groups` | Server groups |
+| PUT/DELETE | `/fleet/groups/{id}` | Update or remove a group |
+| PUT | `/fleet/groups/{id}/members` | Replace group membership |
+| POST | `/fleet/bulk` | Reviewable bulk operations |
+| POST | `/fleet/imports/preview` | Parse SSH config, Ansible, or CSV |
+| GET | `/fleet/imports` | Import history |
+| GET | `/fleet/imports/{id}` | One parsed import |
+| POST | `/fleet/imports/{id}/commit` | Create profiles from a preview |
+| GET/POST | `/fleet/discovery` | Discovery jobs (created as `PENDING_APPROVAL`) |
+| POST | `/fleet/discovery/{id}/approve` | Explicit approval gate |
+| POST | `/fleet/discovery/{id}/run` | Scan an approved job |
+| POST | `/fleet/discovery/{id}/promote` | Turn findings into profiles |
+| POST | `/profiles/{id}/preflight` | DNS, TCP, auth, sudo, disk, clock, host key |
+| POST | `/profiles/{id}/maintenance` | Enable or clear maintenance |
+| POST | `/profiles/{id}/credential/rotate` | Rotate credentials and expiry |
+| GET/POST | `/profiles/{id}/runbooks` | Per-server runbooks |
+| PUT/DELETE | `/fleet/runbooks/{id}` | Update or remove a runbook |
+| GET/POST | `/fleet/blueprints` | Repeatable provisioning baselines |
+| PUT/DELETE | `/fleet/blueprints/{id}` | Update or remove a blueprint |
+| POST | `/profiles/{id}/blueprints/apply` | Plan or apply a blueprint |
+| GET | `/fleet/topology` | Nodes, edges, groups |
+| GET | `/fleet/topology/{profile_id}/blast-radius` | Dependants and depth |
+| POST | `/fleet/topology/edges` | Add a dependency or route |
+| DELETE | `/fleet/topology/edges/{id}` | Remove an edge |
+| POST | `/profiles/{id}/inventory` | Capture packages and services |
+| GET | `/profiles/{id}/inventory` | Inventory history |
+| GET | `/profiles/{id}/inventory/latest` | Latest packages and services |
+| GET/PUT | `/profiles/{id}/desired-state` | Declared baseline |
+| POST | `/profiles/{id}/drift/check` | Compare actual state to baseline |
+| GET/POST | `/fleet/alert-rules` | Metric threshold rules |
+| PUT/DELETE | `/fleet/alert-rules/{id}` | Update or remove a rule |
+| GET | `/fleet/alerts?status=` | Fired alerts |
+| POST | `/fleet/alerts/{id}/acknowledge` | Acknowledge an alert |
+| POST | `/fleet/metrics/snapshot` | Sample metrics and evaluate rules |
+| GET/POST | `/fleet/certificates` | Register or list SSH certificates |
+| POST | `/profiles/{id}/certificate` | Issue a short-lived certificate |
+| POST | `/fleet/certificates/{id}/revoke` | Revoke a certificate |
+| GET | `/fleet/recordings` | Command transcripts |
+| GET | `/fleet/recordings/{id}` | Transcript detail |
+| POST | `/fleet/recordings/{id}/close` | Close a transcript |
+| GET | `/fleet/host-keys` | Host-key trust records |
+| POST | `/fleet/host-keys/{id}/approve` | Approve a changed key |
+| POST | `/fleet/host-keys/{id}/reject` | Reject a changed key |
+| GET | `/fleet/addresses` | Resolved-address drift |
+| POST | `/fleet/addresses/check` | Resolve all profiles now |
+| POST | `/profiles/{id}/address/acknowledge` | Accept a new address |
+| GET | `/fleet/decommissions` | Lifecycle jobs |
+| POST | `/profiles/{id}/decommission` | Start drain/archive/revoke/delete |
+| POST | `/fleet/decommissions/{id}/advance` | Advance one stage |
+| POST | `/fleet/decommissions/{id}/cancel` | Cancel before deletion |
+
+Environment guards apply to agent mutations on `prod` by default. Discovery always requires approval; maintenance blocks new claims and mutating actions.
+
+## Observability
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/metrics` | Prometheus scrape text, loopback only |
+| GET | `/observability/overview` | Traces, anomalies, SLOs, audit head |
+| GET | `/observability/traces` | Filter traces by component, status, agent, correlation |
+| GET | `/observability/traces/{trace_id}` | Ordered span waterfall |
+| GET | `/observability/trace-stats` | Component/status counts and p95 |
+| GET | `/observability/correlations?q=` | Search correlation ids |
+| GET | `/observability/correlation/{id}` | Audit, commands, leases, workflows, spans |
+| GET | `/observability/timeline` | Merged incident timeline |
+| POST | `/observability/log-tail` | Journald, file, or docker log tail |
+| GET | `/observability/alerts/deliveries` | Alert channel delivery history |
+| POST | `/observability/alerts/test-channel` | Send a test notification |
+| GET/POST | `/observability/slos` | Service objectives with live status |
+| PUT/DELETE | `/observability/slos/{id}` | Update or remove an SLO |
+| GET | `/observability/anomalies` | Z-score outliers and latency drift |
+| GET | `/observability/cost` | Cost and resource attribution |
+| GET | `/observability/latency` | Percentiles, histograms, and hourly p95 |
+| GET | `/observability/contention` | Queue waits, preemption, hold time |
+| GET/POST | `/observability/saved-searches` | Reusable filters |
+| PUT/DELETE | `/observability/saved-searches/{id}` | Update or remove |
+| POST | `/observability/saved-searches/{id}/run` | Execute a saved query |
+| GET | `/observability/recordings/{id}/playback` | Session playback and asciicast |
+| GET | `/observability/audit/integrity` | Verify the hash chain and anchors |
+| POST | `/observability/audit/anchor` | Anchor the current head |
+| GET | `/observability/export/siem` | JSONL, CEF, or syslog |
+| GET | `/observability/export/otlp` | OTLP JSON traces |
+| GET | `/observability/forecast` | Linear capacity forecasts |
 
 ## MCP
 

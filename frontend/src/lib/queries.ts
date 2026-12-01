@@ -4,29 +4,69 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiGet } from "@/lib/api";
 import type {
   AccessRequest,
+  AddressChange,
   Agent,
   AgentMeta,
   AnalyticsSummary,
+  AlertDelivery,
+  AnomalyResult,
   AppSettings,
   Approval,
   Artifact,
+  AuditIntegrity,
   Connection,
+  ContentionReport,
+  CorrelationResult,
+  CostAttribution,
+  DecommissionJob,
+  DesiredState,
+  DiscoveryJob,
+  FleetHealth,
+  FleetImport,
+  FleetOverview,
+  FleetTopology,
+  ForecastReport,
   HealthInfo,
+  HostKeyRecord,
   HostStats,
+  IncidentTimeline,
+  LatestInventory,
+  LatencyReport,
   Lease,
   LeaseAnalytics,
   LogQueryResult,
   McpInfo,
+  MetricAlert,
+  MetricAlertRule,
+  ObservabilityOverview,
   PublishedServer,
   QueueEntry,
+  RecordingPlayback,
   Reservation,
+  SavedSearch,
+  ServerBlueprint,
+  ServerGroup,
   ServerPool,
   ServerProfile,
+  ServerRunbook,
+  ServiceObjective,
+  SessionRecording,
+  SshCertificate,
+  TraceDetail,
+  TraceStats,
+  TraceSummary,
   Tunnel,
   Workflow,
+  WorkflowApproval,
+  WorkflowDiff,
   WorkflowExecution,
+  WorkflowHttpAuth,
+  WorkflowSecret,
+  WorkflowSnippet,
   WorkflowSummary,
   WorkflowTemplate,
+  WorkflowTrigger,
+  WorkflowVersion,
 } from "@/types";
 
 export const qk = {
@@ -55,7 +95,47 @@ export const qk = {
   workflow: (id: string) => ["workflows", id] as const,
   executions: (workflowId?: string) => ["executions", workflowId ?? "all"] as const,
   execution: (id: string) => ["executions", "detail", id] as const,
+  workflowVersions: (workflowId: string) => ["workflows", workflowId, "versions"] as const,
+  workflowTriggers: (workflowId?: string) => ["workflows", "triggers", workflowId ?? "all"] as const,
+  workflowSecrets: ["workflows", "secrets"] as const,
+  workflowHttpAuth: ["workflows", "http-auth"] as const,
+  workflowSnippets: ["workflows", "snippets"] as const,
+  workflowApprovals: ["workflows", "approvals"] as const,
+  workflowDiff: (left: string, right: string) => ["workflows", "diff", left, right] as const,
   stats: (connectionId: string) => ["stats", connectionId] as const,
+  fleetOverview: ["fleet", "overview"] as const,
+  fleetHealth: (environment?: string) => ["fleet", "health", environment ?? "all"] as const,
+  fleetGroups: ["fleet", "groups"] as const,
+  fleetImports: ["fleet", "imports"] as const,
+  fleetDiscovery: ["fleet", "discovery"] as const,
+  fleetBlueprints: ["fleet", "blueprints"] as const,
+  fleetTopology: ["fleet", "topology"] as const,
+  fleetAlerts: (status: string) => ["fleet", "alerts", status] as const,
+  fleetAlertRules: ["fleet", "alert-rules"] as const,
+  fleetCertificates: ["fleet", "certificates"] as const,
+  fleetRecordings: ["fleet", "recordings"] as const,
+  fleetDecommissions: ["fleet", "decommissions"] as const,
+  fleetHostKeys: (status?: string) => ["fleet", "host-keys", status ?? "all"] as const,
+  fleetAddresses: ["fleet", "addresses"] as const,
+  runbooks: (profileId: string) => ["fleet", "runbooks", profileId] as const,
+  inventory: (profileId: string) => ["fleet", "inventory", profileId] as const,
+  desiredState: (profileId: string) => ["fleet", "desired", profileId] as const,
+  observabilityOverview: ["observability", "overview"] as const,
+  traces: (params: string) => ["observability", "traces", params] as const,
+  trace: (id: string) => ["observability", "trace", id] as const,
+  traceStats: ["observability", "trace-stats"] as const,
+  timeline: (params: string) => ["observability", "timeline", params] as const,
+  correlation: (id: string) => ["observability", "correlation", id] as const,
+  slos: ["observability", "slos"] as const,
+  anomalies: ["observability", "anomalies"] as const,
+  cost: (days: number) => ["observability", "cost", days] as const,
+  latency: (hours: number) => ["observability", "latency", hours] as const,
+  contention: (days: number) => ["observability", "contention", days] as const,
+  savedSearches: ["observability", "saved-searches"] as const,
+  alertDeliveries: ["observability", "deliveries"] as const,
+  auditIntegrity: ["observability", "audit-integrity"] as const,
+  forecast: (horizon: number) => ["observability", "forecast", horizon] as const,
+  playback: (id: string) => ["observability", "playback", id] as const,
 };
 
 export function useHealth() {
@@ -305,4 +385,360 @@ export function useHostStats(connectionId?: string, enabled = true) {
 export function useInvalidateAll() {
   const client = useQueryClient();
   return () => client.invalidateQueries();
+}
+
+// ── Workflow automation ──────────────────────────────────────────────────────
+
+export function useWorkflowVersions(workflowId?: string) {
+  return useQuery({
+    queryKey: qk.workflowVersions(workflowId ?? "none"),
+    queryFn: () => apiGet<WorkflowVersion[]>(`/api/v1/workflows/${workflowId}/versions`),
+    enabled: Boolean(workflowId),
+  });
+}
+
+export function useWorkflowTriggers(workflowId?: string) {
+  return useQuery({
+    queryKey: qk.workflowTriggers(workflowId),
+    queryFn: () =>
+      apiGet<WorkflowTrigger[]>(
+        `/api/v1/workflow-triggers${workflowId ? `?workflow_id=${encodeURIComponent(workflowId)}` : ""}`,
+      ),
+    refetchInterval: 15000,
+  });
+}
+
+export function useWorkflowSecrets() {
+  return useQuery({
+    queryKey: qk.workflowSecrets,
+    queryFn: () => apiGet<WorkflowSecret[]>("/api/v1/workflow-secrets"),
+  });
+}
+
+export function useWorkflowHttpAuth() {
+  return useQuery({
+    queryKey: qk.workflowHttpAuth,
+    queryFn: () => apiGet<WorkflowHttpAuth[]>("/api/v1/workflow-http-auth"),
+  });
+}
+
+export function useWorkflowSnippets() {
+  return useQuery({
+    queryKey: qk.workflowSnippets,
+    queryFn: () => apiGet<WorkflowSnippet[]>("/api/v1/workflow-snippets"),
+  });
+}
+
+export function useWorkflowApprovals(executionId?: string) {
+  return useQuery({
+    queryKey: [...qk.workflowApprovals, executionId ?? "all"] as const,
+    queryFn: () =>
+      apiGet<WorkflowApproval[]>(
+        `/api/v1/workflow-approvals${executionId ? `?execution_id=${encodeURIComponent(executionId)}` : ""}`,
+      ),
+    refetchInterval: 5000,
+  });
+}
+
+export function useWorkflowDiff(left?: string, right?: string) {
+  return useQuery({
+    queryKey: qk.workflowDiff(left ?? "none", right ?? "none"),
+    queryFn: () => apiGet<WorkflowDiff>(`/api/v1/executions/${left}/diff/${right}`),
+    enabled: Boolean(left && right),
+  });
+}
+
+// ── Fleet ────────────────────────────────────────────────────────────────────
+
+export function useFleetOverview() {
+  return useQuery({
+    queryKey: qk.fleetOverview,
+    queryFn: () => apiGet<FleetOverview>("/api/v1/fleet/overview"),
+    refetchInterval: 15000,
+  });
+}
+
+export function useFleetHealth(environment?: string) {
+  return useQuery({
+    queryKey: qk.fleetHealth(environment),
+    queryFn: () =>
+      apiGet<FleetHealth>(
+        `/api/v1/fleet/health${environment ? `?environment=${encodeURIComponent(environment)}` : ""}`,
+      ),
+    refetchInterval: 20000,
+  });
+}
+
+export function useFleetGroups() {
+  return useQuery({
+    queryKey: qk.fleetGroups,
+    queryFn: () => apiGet<ServerGroup[]>("/api/v1/fleet/groups"),
+    refetchInterval: 30000,
+  });
+}
+
+export function useFleetImports() {
+  return useQuery({
+    queryKey: qk.fleetImports,
+    queryFn: () => apiGet<FleetImport[]>("/api/v1/fleet/imports"),
+  });
+}
+
+export function useFleetDiscovery() {
+  return useQuery({
+    queryKey: qk.fleetDiscovery,
+    queryFn: () => apiGet<DiscoveryJob[]>("/api/v1/fleet/discovery"),
+    refetchInterval: 8000,
+  });
+}
+
+export function useFleetBlueprints() {
+  return useQuery({
+    queryKey: qk.fleetBlueprints,
+    queryFn: () => apiGet<ServerBlueprint[]>("/api/v1/fleet/blueprints"),
+  });
+}
+
+export function useFleetTopology() {
+  return useQuery({
+    queryKey: qk.fleetTopology,
+    queryFn: () => apiGet<FleetTopology>("/api/v1/fleet/topology"),
+    refetchInterval: 30000,
+  });
+}
+
+export function useFleetAlerts(status = "open") {
+  return useQuery({
+    queryKey: qk.fleetAlerts(status),
+    queryFn: () => apiGet<MetricAlert[]>(`/api/v1/fleet/alerts?status=${status}`),
+    refetchInterval: 10000,
+  });
+}
+
+export function useFleetAlertRules() {
+  return useQuery({
+    queryKey: qk.fleetAlertRules,
+    queryFn: () => apiGet<MetricAlertRule[]>("/api/v1/fleet/alert-rules"),
+  });
+}
+
+export function useFleetCertificates() {
+  return useQuery({
+    queryKey: qk.fleetCertificates,
+    queryFn: () => apiGet<SshCertificate[]>("/api/v1/fleet/certificates"),
+  });
+}
+
+export function useFleetRecordings() {
+  return useQuery({
+    queryKey: qk.fleetRecordings,
+    queryFn: () => apiGet<SessionRecording[]>("/api/v1/fleet/recordings"),
+    refetchInterval: 15000,
+  });
+}
+
+export function useFleetDecommissions() {
+  return useQuery({
+    queryKey: qk.fleetDecommissions,
+    queryFn: () => apiGet<DecommissionJob[]>("/api/v1/fleet/decommissions"),
+    refetchInterval: 10000,
+  });
+}
+
+export function useFleetHostKeys(status?: string) {
+  return useQuery({
+    queryKey: qk.fleetHostKeys(status),
+    queryFn: () =>
+      apiGet<HostKeyRecord[]>(
+        `/api/v1/fleet/host-keys${status ? `?status=${encodeURIComponent(status)}` : ""}`,
+      ),
+  });
+}
+
+export function useFleetAddresses() {
+  return useQuery({
+    queryKey: qk.fleetAddresses,
+    queryFn: () => apiGet<AddressChange[]>("/api/v1/fleet/addresses"),
+    refetchInterval: 20000,
+  });
+}
+
+export function useRunbooks(profileId?: string) {
+  return useQuery({
+    queryKey: qk.runbooks(profileId ?? "none"),
+    queryFn: () => apiGet<ServerRunbook[]>(`/api/v1/profiles/${profileId}/runbooks`),
+    enabled: Boolean(profileId),
+  });
+}
+
+export function useLatestInventory(profileId?: string) {
+  return useQuery({
+    queryKey: qk.inventory(profileId ?? "none"),
+    queryFn: () => apiGet<LatestInventory>(`/api/v1/profiles/${profileId}/inventory/latest`),
+    enabled: Boolean(profileId),
+  });
+}
+
+export function useDesiredState(profileId?: string) {
+  return useQuery({
+    queryKey: qk.desiredState(profileId ?? "none"),
+    queryFn: () => apiGet<DesiredState | null>(`/api/v1/profiles/${profileId}/desired-state`),
+    enabled: Boolean(profileId),
+  });
+}
+
+// ── Observability ────────────────────────────────────────────────────────────
+
+export function useObservabilityOverview() {
+  return useQuery({
+    queryKey: qk.observabilityOverview,
+    queryFn: () => apiGet<ObservabilityOverview>("/api/v1/observability/overview"),
+    refetchInterval: 15000,
+  });
+}
+
+export function useTraces(params: {
+  limit?: number;
+  component?: string;
+  status?: string;
+  correlation_id?: string;
+  agent_id?: string;
+}) {
+  const search = new URLSearchParams();
+  if (params.limit) search.set("limit", String(params.limit));
+  if (params.component) search.set("component", params.component);
+  if (params.status) search.set("status", params.status);
+  if (params.correlation_id) search.set("correlation_id", params.correlation_id);
+  if (params.agent_id) search.set("agent_id", params.agent_id);
+  const suffix = search.toString();
+  return useQuery({
+    queryKey: qk.traces(suffix),
+    queryFn: () => apiGet<TraceSummary[]>(`/api/v1/observability/traces${suffix ? `?${suffix}` : ""}`),
+    refetchInterval: 15000,
+  });
+}
+
+export function useTrace(traceId?: string) {
+  return useQuery({
+    queryKey: qk.trace(traceId ?? "none"),
+    queryFn: () => apiGet<TraceDetail>(`/api/v1/observability/traces/${traceId}`),
+    enabled: Boolean(traceId),
+  });
+}
+
+export function useTraceStats() {
+  return useQuery({
+    queryKey: qk.traceStats,
+    queryFn: () => apiGet<TraceStats>("/api/v1/observability/trace-stats?hours=24"),
+    refetchInterval: 30000,
+  });
+}
+
+export function useTimeline(params: {
+  published_server_id?: string;
+  correlation_id?: string;
+  limit?: number;
+}) {
+  const search = new URLSearchParams();
+  if (params.published_server_id) search.set("published_server_id", params.published_server_id);
+  if (params.correlation_id) search.set("correlation_id", params.correlation_id);
+  if (params.limit) search.set("limit", String(params.limit));
+  const suffix = search.toString();
+  return useQuery({
+    queryKey: qk.timeline(suffix),
+    queryFn: () => apiGet<IncidentTimeline>(`/api/v1/observability/timeline${suffix ? `?${suffix}` : ""}`),
+    refetchInterval: 15000,
+  });
+}
+
+export function useCorrelation(correlationId?: string) {
+  return useQuery({
+    queryKey: qk.correlation(correlationId ?? "none"),
+    queryFn: () => apiGet<CorrelationResult>(`/api/v1/observability/correlation/${correlationId}`),
+    enabled: Boolean(correlationId),
+  });
+}
+
+export function useServiceObjectives() {
+  return useQuery({
+    queryKey: qk.slos,
+    queryFn: () => apiGet<ServiceObjective[]>("/api/v1/observability/slos"),
+    refetchInterval: 20000,
+  });
+}
+
+export function useAnomalies() {
+  return useQuery({
+    queryKey: qk.anomalies,
+    queryFn: () => apiGet<AnomalyResult>("/api/v1/observability/anomalies"),
+    refetchInterval: 30000,
+  });
+}
+
+export function useCostAttribution(days = 30) {
+  return useQuery({
+    queryKey: qk.cost(days),
+    queryFn: () => apiGet<CostAttribution>(`/api/v1/observability/cost?days=${days}`),
+    refetchInterval: 60000,
+  });
+}
+
+export function useLatencyReport(hours = 24) {
+  return useQuery({
+    queryKey: qk.latency(hours),
+    queryFn: () => apiGet<LatencyReport>(`/api/v1/observability/latency?hours=${hours}`),
+    refetchInterval: 30000,
+  });
+}
+
+export function useContentionReport(days = 30) {
+  return useQuery({
+    queryKey: qk.contention(days),
+    queryFn: () => apiGet<ContentionReport>(`/api/v1/observability/contention?days=${days}`),
+    refetchInterval: 30000,
+  });
+}
+
+export function useSavedSearches() {
+  return useQuery({
+    queryKey: qk.savedSearches,
+    queryFn: () => apiGet<SavedSearch[]>("/api/v1/observability/saved-searches"),
+  });
+}
+
+export function useAlertDeliveries(status?: string) {
+  return useQuery({
+    queryKey: [...qk.alertDeliveries, status ?? "all"] as const,
+    queryFn: () =>
+      apiGet<AlertDelivery[]>(
+        `/api/v1/observability/alerts/deliveries?limit=100${status ? `&status=${status}` : ""}`,
+      ),
+    refetchInterval: 20000,
+  });
+}
+
+export function useAuditIntegrity(enabled = false) {
+  return useQuery({
+    queryKey: qk.auditIntegrity,
+    queryFn: () => apiGet<AuditIntegrity>("/api/v1/observability/audit/integrity"),
+    enabled,
+    staleTime: 5000,
+  });
+}
+
+export function useForecast(horizonDays = 7) {
+  return useQuery({
+    queryKey: qk.forecast(horizonDays),
+    queryFn: () => apiGet<ForecastReport>(`/api/v1/observability/forecast?horizon_days=${horizonDays}`),
+    refetchInterval: 60000,
+  });
+}
+
+export function useRecordingPlayback(recordingId?: string) {
+  return useQuery({
+    queryKey: qk.playback(recordingId ?? "none"),
+    queryFn: () =>
+      apiGet<RecordingPlayback>(`/api/v1/observability/recordings/${recordingId}/playback`),
+    enabled: Boolean(recordingId),
+  });
 }

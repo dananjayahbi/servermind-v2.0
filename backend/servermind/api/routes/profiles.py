@@ -20,7 +20,7 @@ class ProfileCreate(BaseModel):
     hostname: str = Field(min_length=1, max_length=255)
     port: int = Field(default=22, ge=1, le=65535)
     username: str = Field(min_length=1, max_length=80)
-    auth_method: Literal["ppk", "password"] = "ppk"
+    auth_method: Literal["ppk", "password", "certificate"] = "ppk"
     ppk_file_path: str | None = None
     password: str | None = None
     sudo_password: str | None = None
@@ -34,6 +34,17 @@ class ProfileCreate(BaseModel):
     color: str = "teal"
     tags: list[str] = []
     server_class: str = "unclassified"
+    environment: str = "dev"
+    bastion_profile_id: str | None = None
+    credential_expires_at: str | None = None
+    credential_rotated_at: str | None = None
+    certificate_path: str | None = None
+    certificate_expires_at: str | None = None
+    agent_forwarding: str = "disabled"
+    maintenance_mode: bool = False
+    maintenance_until: str | None = None
+    maintenance_note: str | None = None
+    blueprint_id: str | None = None
     sort_order: int = 0
 
 
@@ -44,7 +55,7 @@ class ProfileUpdate(BaseModel):
     hostname: str | None = None
     port: int | None = Field(default=None, ge=1, le=65535)
     username: str | None = None
-    auth_method: Literal["ppk", "password"] | None = None
+    auth_method: Literal["ppk", "password", "certificate"] | None = None
     ppk_file_path: str | None = None
     password: str | None = None
     sudo_password: str | None = None
@@ -58,6 +69,17 @@ class ProfileUpdate(BaseModel):
     color: str | None = None
     tags: list[str] | None = None
     server_class: str | None = None
+    environment: str | None = None
+    bastion_profile_id: str | None = None
+    credential_expires_at: str | None = None
+    credential_rotated_at: str | None = None
+    certificate_path: str | None = None
+    certificate_expires_at: str | None = None
+    agent_forwarding: str | None = None
+    maintenance_mode: bool | None = None
+    maintenance_until: str | None = None
+    maintenance_note: str | None = None
+    blueprint_id: str | None = None
     sort_order: int | None = None
 
 

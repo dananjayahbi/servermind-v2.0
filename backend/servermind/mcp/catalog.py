@@ -16,7 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-CATALOG_VERSION = "2.2.0"
+CATALOG_VERSION = "2.4.0"
 
 # ---------------------------------------------------------------------------
 # Scopes
@@ -48,6 +48,8 @@ SCOPE_DESCRIPTIONS: dict[str, str] = {
     "diagnostics:read": "Inspect own capabilities, budgets, and connectivity",
     "federation:call": "Call read-only tools on operator-approved peer gateways",
     "federation:mutate": "Call mutating tools on operator-approved peer gateways",
+    "workflows:run": "List and run published automation workflows on a published target",
+    "observability:read": "Read traces and correlate activity by correlation id",
 }
 
 DEFAULT_SCOPES = [
@@ -102,6 +104,7 @@ PROFILES: dict[str, Profile] = {
             "leases:observe",
             "leases:release",
             "diagnostics:read",
+            "observability:read",
         ),
         guidance=(
             "You may inspect servers and files and hold read-only shared leases so you can "
@@ -125,6 +128,8 @@ PROFILES: dict[str, Profile] = {
             "federation:call",
             "leases:break_glass",
             "leases:analytics",
+            "workflows:run",
+            "observability:read",
         ),
         guidance=(
             "Claim a server before acting on it. Prefer dry_run for unfamiliar or destructive "
@@ -146,6 +151,7 @@ PROFILES: dict[str, Profile] = {
             "context:write",
             "diagnostics:read",
             "federation:call",
+            "workflows:run",
         ),
         guidance=(
             "You exist to ship and verify releases. Always dry_run a deployment plan first, "
@@ -170,6 +176,7 @@ PROFILES: dict[str, Profile] = {
             "context:write",
             "diagnostics:read",
             "federation:call",
+            "observability:read",
         ),
         guidance=(
             "Prioritise diagnosis over mutation. Capture evidence, explain commands before running "
@@ -254,7 +261,7 @@ class ToolSpec:
     summary: str
     scopes: tuple[str, ...]
     category: str
-    version: str = "2.2.0"
+    version: str = "2.3.0"
     mutating: bool = False
     idempotent: bool = True
     supports_dry_run: bool = False
@@ -549,6 +556,33 @@ _spec(
     "discovery",
     output=_out({"pools": {"type": "array"}}),
 )
+_spec(
+    "get_fleet_health",
+    "Read the fleet health score, trust badges, and per-server factors.",
+    ("servers:read",),
+    "discovery",
+    output=_out(
+        {
+            "average_score": {"type": "number"},
+            "counts": {"type": "object"},
+            "servers": {"type": "array"},
+        }
+    ),
+)
+_spec(
+    "list_server_groups",
+    "List operator-defined server groups and their members.",
+    ("servers:read",),
+    "discovery",
+    output=_out({"groups": {"type": "array"}}),
+)
+_spec(
+    "get_server_runbooks",
+    "Read the runbooks attached to a published server.",
+    ("servers:read",),
+    "discovery",
+    output=_out({"server": {"type": "string"}, "runbooks": {"type": "array"}}),
+)
 
 # Commands -------------------------------------------------------------------
 _spec(
@@ -796,6 +830,61 @@ _spec(
     output=_out({"cleared": {"type": "boolean"}}),
 )
 
+# Workflows ------------------------------------------------------------------
+_spec(
+    "list_workflows",
+    "List published automation workflows and their input contracts.",
+    ("workflows:run",),
+    "workflows",
+    output=_out({"workflows": {"type": "array"}}),
+)
+_spec(
+    "run_workflow",
+    "Start a published workflow using an active lease on the target; dry_run returns the plan.",
+    ("workflows:run",),
+    "workflows",
+    mutating=True,
+    dry_run=True,
+    output=_out({"id": {"type": "string"}, "status": {"type": "string"}, "outputs": {"type": "object"}}),
+)
+
+# Observability --------------------------------------------------------------
+_spec(
+    "list_traces",
+    "List recent traces with duration, status, component, agent, and correlation id.",
+    ("observability:read",),
+    "observability",
+    output=_out({"traces": {"type": "array"}}),
+)
+_spec(
+    "get_trace",
+    "Return every span in one trace as an ordered waterfall.",
+    ("observability:read",),
+    "observability",
+    output=_out({"trace_id": {"type": "string"}, "spans": {"type": "array"}}),
+)
+_spec(
+    "search_correlation",
+    "Follow one correlation id across audit events, commands, leases, workflows, and spans.",
+    ("observability:read",),
+    "observability",
+    output=_out(
+        {
+            "correlation_id": {"type": "string"},
+            "audit": {"type": "array"},
+            "commands": {"type": "array"},
+            "traces": {"type": "array"},
+        }
+    ),
+)
+_spec(
+    "tail_server_logs",
+    "Read recent journald, file, or container logs on a leased server.",
+    ("logs:read",),
+    "observability",
+    output=_out({"lines": {"type": "array"}, "count": {"type": "integer"}}),
+)
+
 # Federation -----------------------------------------------------------------
 _spec(
     "list_gateways",
@@ -979,8 +1068,67 @@ ERROR_CATALOGUE: dict[str, dict[str, Any]] = {
         "retryable": True,
         "category": "lease",
     },
-    "SERVER_BUSY": {
-        "description": "Another agent holds the exclusive lease.",
+    "SERVER_IN_MAINTENANCE": {
+        "description": "The server is in an operator maintenance window and cannot be claimed or changed.",
+        "remediation": "Wait for the maintenance window to end, or ask the operator to clear it.",
+        "retryable": True,
+        "category": "server",
+    },
+    "ENVIRONMENT_GUARD_BLOCKED": {
+        "description": "The environment guard blocks this action or requires explicit approval.",
+        "remediation": "Request approval, use an allowed profile, or ask the operator to relax the guard.",
+        "retryable": False,
+        "category": "policy",
+    },
+    "HOST_KEY_APPROVAL_REQUIRED": {
+        "description": "The host presented a changed key and needs operator trust review.",
+        "remediation": "The operator must approve or reject the new host key in the Fleet console.",
+        "retryable": False,
+        "category": "security",
+    },
+    "DISCOVERY_APPROVAL_REQUIRED": {
+        "description": "A discovery job cannot run before explicit operator approval.",
+        "remediation": "Ask the operator to approve the discovery job.",
+        "retryable": False,
+        "category": "policy",
+    },
+    "IMPORT_PARSE_FAILED": {
+        "description": "The import content could not be parsed.",
+        "remediation": "Check the source format and preview the import again.",
+        "retryable": True,
+        "category": "input",
+    },
+    "BLUEPRINT_FAILED": {
+        "description": "A server blueprint could not be planned or applied.",
+        "remediation": "Inspect the step results and the target connection.",
+        "retryable": True,
+        "category": "fleet",
+    },
+    "CERTIFICATE_FAILED": {
+        "description": "SSH certificate issuance, registration, or revocation failed.",
+        "remediation": "Check the CA key path, ssh-keygen availability, and certificate files.",
+        "retryable": False,
+        "category": "security",
+    },
+    "DECOMMISSION_FAILED": {
+        "description": "The decommission workflow could not advance.",
+        "remediation": "Inspect the current stage and remove dependants before deleting.",
+        "retryable": False,
+        "category": "fleet",
+    },
+    "CREDENTIAL_EXPIRED": {
+        "description": "The stored credential has expired.",
+        "remediation": "Rotate the credential for the profile.",
+        "retryable": False,
+        "category": "security",
+    },
+    "FLEET_CONFLICT": {
+        "description": "A fleet inventory object conflicts with existing state.",
+        "remediation": "Refresh the fleet view and retry with unique names.",
+        "retryable": True,
+        "category": "fleet",
+    },
+    "SERVER_BUSY": {        "description": "Another agent holds the exclusive lease.",
         "remediation": "Wait for release or expiry, then retry; check queue information in list_servers.",
         "retryable": True,
         "category": "lease",

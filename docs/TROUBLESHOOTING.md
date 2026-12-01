@@ -78,3 +78,31 @@ Remove-Item .servermind-dev -Recurse -Force
 ```
 
 This deletes profiles, agents, workflows, logs, and artifacts. Never do this on a data directory you want to keep.
+
+## Fleet operations
+
+- If discovery cannot be created, confirm the CIDR is private and smaller than the configured host limit.
+- If a server cannot be claimed, check maintenance mode on the server card and the safe-window and quota settings.
+- If a host-key change blocks a connection, open **Fleet ? Trust**, verify the fingerprint, and approve or reject it.
+- If a production action returns approval required, call `request_approval` and retry with the approval id, or ask the operator to relax the environment guard.
+- If certificate issuance fails, configure `fleet_ssh_ca_key_path` and confirm `ssh-keygen` is on the host PATH.
+- If inventory or drift collection fails, confirm the profile can open an operational SSH connection.
+
+## Workflow automation
+
+- If a webhook trigger returns an invalid-token error, copy the trigger secret from **Workflows ? Automation ? Triggers**.
+- If a workflow is stuck in **WAITING_APPROVAL**, open **Automation ? Approvals**; a rejected node fails the run.
+- If a run is **INTERRUPTED**, use **Resume from checkpoint** on the execution. Checkpoints are written after each node.
+- If **Replay** shows mocked nodes, that is expected: replay reuses recorded outputs and does not repeat side effects.
+- If a database-query node is rejected, use a read-only `SELECT`, `WITH`, `PRAGMA`, `SHOW`, or `EXPLAIN` statement.
+- If email notifications fail, set `workflow_smtp_host` and store the SMTP password as a workflow secret referenced by `workflow_smtp_password_secret`.
+
+## Observability
+
+- If the Observability page is empty, generate activity through the console or an agent; traces and timelines read real commands, leases, and workflows.
+- If `/metrics` returns a disabled message, enable **Prometheus endpoint** in Settings.
+- If a trace is missing an SSH child span, confirm the command completed after this version started; older commands are not backfilled.
+- If the audit chain reports `entry_hash_mismatch`, treat the database as untrusted, export evidence, and restore from a verified backup.
+- If alert deliveries fail, open **Observability ? Reliability** and send a test notification; the delivery history shows the exact channel error.
+- If the forecast says "not enough samples", lower `forecast_min_points` or wait for more metric snapshots.
+- If log tail fails, confirm the published server is connected and the unit, path, or container exists on the target.

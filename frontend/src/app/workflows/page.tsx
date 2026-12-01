@@ -7,6 +7,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   ArrowRight,
+  Clock3,
   Copy,
   GitBranch,
   Layers3,
@@ -146,6 +147,9 @@ export default function WorkflowsPage() {
             <Badge tone="teal">{templates.data?.length ?? 0} templates</Badge>
             <Link href="/workflows/parallel" className="text-[10.5px] font-semibold text-coral hover:underline">
               <SplitSquareHorizontal size={11} className="mr-1 inline" /> Parallel launcher
+            </Link>
+            <Link href="/workflows/automation" className="text-[10.5px] font-semibold text-coral hover:underline">
+              <Clock3 size={11} className="mr-1 inline" /> Automation control
             </Link>
           </>
         }

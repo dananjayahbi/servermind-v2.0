@@ -123,6 +123,8 @@ Everything in the Deployment & Release Engineering domain below is intended to s
 | FLT-20 | Environment labels (prod, staging, dev) with policy guards | Impossible to deploy to prod by accident |
 | FLT-21 | Address-change detection for dynamic hosts | DNS drift does not silently break trust |
 
+**Shipped:** FLT-01 through FLT-21. Imports and discovery are preview/approval gated, maintenance blocks new claims and mutating actions, environment guards require approval for production by default, and recording is on by default. Discovery is private-range-only unless the operator changes the setting.
+
 ---
 
 ## 5. Deployment & Release Engineering
@@ -192,6 +194,8 @@ Everything in the Deployment & Release Engineering domain below is intended to s
 | WFL-25 | Workflow-level inputs and outputs contract | Reusable, callable automation |
 | WFL-26 | Loop over server pools with per-target isolation | Fleet operations in one run |
 
+**Shipped:** WFL-01 through WFL-26. The engine executes DAG levels in parallel with conditional edges, retries, timeouts, compensation, checkpoints, replay, approval pauses, typed inputs/outputs, loops and pool loops, sub-workflows, HTTP/database/notification/wait/artifact nodes, versioning, dry runs, snippets, trigger scheduling, and per-run limits.
+
 ---
 
 ## 7. Observability
@@ -216,6 +220,8 @@ Everything in the Deployment & Release Engineering domain below is intended to s
 | OBS-14 | Tamper-evident audit with hash chaining | Evidence that survives scrutiny |
 | OBS-15 | OTLP and SIEM export | Fit into an existing security stack |
 | OBS-16 | Capacity forecasting from historical metrics | Plan before the disk fills |
+
+**Shipped:** OBS-01 through OBS-16. The console adds a live Observability workspace with traces and waterfalls, correlation search, incident timelines, SLO error budgets, anomalies, cost attribution, latency histograms, contention dashboards, saved searches with live tail, recording playback, audit-chain verification and anchors, SIEM/OTLP export, capacity forecasts, and a Prometheus endpoint.
 
 ---
 

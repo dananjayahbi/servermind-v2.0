@@ -312,6 +312,15 @@ Light theme only. Warm off-white canvas, white cards, deep teal and coral-orange
 - Execution history is durable across restarts.
 - Templates are seeded on first run and remain editable copies.
 
+### 8.1 Observability Subsystem
+
+- One trace per intent across HTTP, MCP, SSH, and workflow nodes, with a correlation id echoed to clients.
+- Audit entries form a SHA-256 hash chain; operators can anchor the head and verify the chain from the console.
+- Prometheus is exposed on loopback for standard scraping, and OTLP JSON plus JSONL/CEF/syslog exports fit existing stacks.
+- SLOs, anomaly detection, cost attribution, latency histograms, lease contention, and capacity forecasts are computed from the operational tables rather than a second telemetry database.
+- Alert rules can deliver to chat, email, or webhook channels; every attempt and failure is recorded.
+- Session recordings can be replayed command by command, and saved searches provide reusable filters with a live tail.
+
 ---
 
 ## 9. Security Plan
@@ -413,13 +422,22 @@ Protect against other local users, malicious web pages targeting loopback, accid
 - Agent console pages and live lease events.
 - Concurrency and isolation tests.
 
-### Phase 3 — Workflow subsystem
+### Phase 2.5 — Fleet operations (shipped)
+
+- Inventory imports, approval-gated discovery, groups, and bulk operations.
+- Bastion chains, credential and certificate expiry, host-key trust, preflight.
+- Runbooks, health scores, maintenance mode, blueprints, topology, inventory, and drift.
+- Metric snapshots and trend alerts, session recordings, decommissioning, environment guards, and address drift.
+- Console Fleet workspace and read-only MCP fleet tools.
+
+### Phase 3 — Workflow subsystem (shipped)
 
 - Workflow persistence, builder, templates.
 - Backend execution engine with all node types.
 - Execution history, live progress, cancellation.
 - Parallel execution.
 - Artifact uploads and local build integration.
+- Parallel DAG levels, conditional branches, retries, timeouts, compensation, checkpoints, replay, approvals, pause/resume/step, typed contracts, runtime secrets, triggers, versioning, dry runs, snippets, execution diff, resource limits, and server-pool loops.
 
 ### Phase 4 — Analytics, polish, and hardening
 

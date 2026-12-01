@@ -294,3 +294,48 @@ class SyncFailedError(AppError):
 class TunnelFailedError(AppError):
     code = "TUNNEL_FAILED"
     status_code = 502
+
+
+# ---------------------------------------------------------------------------
+# Fleet management
+# ---------------------------------------------------------------------------
+
+
+class ServerMaintenanceError(ConflictError):
+    code = "SERVER_IN_MAINTENANCE"
+
+
+class EnvironmentGuardError(ForbiddenError):
+    code = "ENVIRONMENT_GUARD_BLOCKED"
+
+
+class HostKeyApprovalRequiredError(ForbiddenError):
+    code = "HOST_KEY_APPROVAL_REQUIRED"
+
+
+class DiscoveryApprovalRequiredError(ForbiddenError):
+    code = "DISCOVERY_APPROVAL_REQUIRED"
+
+
+class ImportParseError(ValidationError):
+    code = "IMPORT_PARSE_FAILED"
+
+
+class BlueprintError(ConflictError):
+    code = "BLUEPRINT_FAILED"
+
+
+class CertificateError(ConflictError):
+    code = "CERTIFICATE_FAILED"
+
+
+class DecommissionError(ConflictError):
+    code = "DECOMMISSION_FAILED"
+
+
+class CredentialExpiredError(ForbiddenError):
+    code = "CREDENTIAL_EXPIRED"
+
+
+class FleetConflictError(ConflictError):
+    code = "FLEET_CONFLICT"

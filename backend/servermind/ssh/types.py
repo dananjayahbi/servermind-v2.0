@@ -30,6 +30,14 @@ class ConnectionProfile:
     max_reconnect_attempts: int | None = None
     reconnect_base_delay: int = 5
     notes: str | None = None
+    certificate_path: str | None = None
+    agent_forwarding: str = "disabled"
+    environment: str = "dev"
+    jump_profiles: list[ConnectionProfile] = field(default_factory=list)
+
+    @property
+    def jump_path(self) -> list[str]:
+        return [hop.display_name for hop in self.jump_profiles]
 
 
 @dataclass(slots=True)

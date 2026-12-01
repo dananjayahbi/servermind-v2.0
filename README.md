@@ -20,12 +20,15 @@ Local-first SSH control plane for AI agents, with an operator console, universal
 - Agents claim an exclusive, time-boxed lease. One writer per server, enforced in the database.
 - Shared read-only observers, wait queues, reservations, preemption, atomic bundles, quotas, per-class TTLs, heartbeat grace, and dead-agent reclaim.
 - Lease-level capabilities, intent annotations, break-glass justification, safe hours, server pools, and utilization/contention analytics.
+- Fleet operations: import SSH/Ansible/CSV inventory, approval-gated discovery, groups, bastions, host-key trust, preflight, runbooks, health scores, maintenance, blueprints, topology, inventory, drift, metric alerts, SSH certificates, session recordings, decommissioning, environment guards, and address drift.
 - Agents use the same MCP tools over Streamable HTTP or a stdio bridge.
 - Role profiles, capability discovery, typed tool contracts, resources, and prompts.
 - Dry runs, command risk analysis, approval gates, idempotent retries, and per-key budgets.
 - Read-only file inspection, directory sync, allowlisted service control, and lease-scoped tunnels.
 - Workspace context for stateless clients and operator-approved peer gateway federation.
 - Operate a live terminal, upload files, open tunnels, inspect host statistics, and run visual workflows.
+- Workflow automation: parallel DAG branches, loops and pool loops, sub-workflows, retries, timeouts, compensation, checkpoints, replay, approvals, pause/resume/step, typed inputs/outputs, runtime secrets, webhook/cron/file triggers, versions, dry runs, snippets, execution diff, and per-run limits.
+- Observability: traces and waterfalls, correlation search, incident timelines, SLO error budgets, anomaly detection, cost attribution, latency histograms, contention dashboards, saved searches, session playback, hash-chained audit with anchors, Prometheus, OTLP, and SIEM export, and capacity forecasting.
 - Every action is auditable and streamed to the console in real time.
 
 ## Development

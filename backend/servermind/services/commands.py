@@ -7,6 +7,7 @@ import shlex
 from datetime import UTC, datetime
 from typing import Any
 
+from servermind.core import telemetry
 from servermind.core.errors import (
     CommandTimeoutError,
     ServerUnavailableError,
@@ -138,6 +139,7 @@ class CommandService:
         broker: EventBroker,
         audit: AuditService,
         settings: SettingsService,
+        fleet=None,
     ) -> None:
         self.runtime = runtime
         self.leases = leases
@@ -145,6 +147,47 @@ class CommandService:
         self.broker = broker
         self.audit = audit
         self.settings = settings
+        self.fleet = fleet
+
+    def _record_session(
+        self,
+        *,
+        connection,
+        request: CommandRequest,
+        result,
+        actor_name: str | None,
+        agent_id: str | None,
+        published_server_id: str | None,
+        lease_id: str | None,
+    ) -> None:
+        if self.fleet is None:
+            return
+        try:
+            profile_id = getattr(getattr(connection, "profile", None), "id", None)
+            if profile_id is None and published_server_id:
+                server = next(
+                    (
+                        item
+                        for item in self.published.list()
+                        if item["id"] == published_server_id
+                    ),
+                    None,
+                )
+                profile_id = server["profile_id"] if server else None
+            self.fleet.record_command(
+                connection_id=getattr(connection, "id", None),
+                profile_id=profile_id,
+                published_server_id=published_server_id,
+                lease_id=lease_id,
+                actor_type=request.actor_type,
+                actor_name=actor_name,
+                agent_id=agent_id,
+                command=request.command_text,
+                result=result.to_dict(),
+                jump_path=list(getattr(getattr(connection, "profile", None), "jump_path", []) or []),
+            )
+        except Exception:
+            logger.debug("Session recording failed", exc_info=True)
 
     def _timeout(self, requested: int | None) -> int:
         default = int(self.settings.get("default_command_timeout_sec", 300))
@@ -210,7 +253,24 @@ class CommandService:
                 "mode": request.mode,
             },
         )
-        result = connection.execute_script(request) if script else connection.execute(request)
+        with telemetry.span(
+            "ssh.execute",
+            component="ssh",
+            kind="client",
+            correlation_id=request.command_id,
+            actor_type="AGENT",
+            actor_name=agent.name,
+            agent_id=agent.id,
+            lease_id=lease_id,
+            published_server_id=lease["published_server_id"],
+            attributes={"command.mode": request.mode, "command.length": len(command)},
+        ) as span_state:
+            result = connection.execute_script(request) if script else connection.execute(request)
+            span_state["attributes"]["exit_code"] = result.exit_code
+            span_state["attributes"]["duration_ms"] = result.duration_ms
+            span_state["attributes"]["status"] = result.status
+            if result.status in {"ERROR", "TIMED_OUT"} or result.exit_code not in (None, 0):
+                span_state["status"] = "ERROR"
         if result.status == "TIMED_OUT":
             level = "WARNING"
         elif result.status == "ERROR" or (result.exit_code not in (None, 0)):
@@ -246,6 +306,15 @@ class CommandService:
             published_server_id=lease["published_server_id"],
             lease_id=lease_id,
             agent_id=agent.id,
+        )
+        self._record_session(
+            connection=connection,
+            request=request,
+            result=result,
+            actor_name=agent.name,
+            agent_id=agent.id,
+            published_server_id=lease["published_server_id"],
+            lease_id=lease_id,
         )
         self.broker.publish(
             EVENT["COMMAND"],
@@ -305,7 +374,21 @@ class CommandService:
             correlation_id=request.command_id,
             payload={"mode": request.mode, "preview": command[:300], "timeout_sec": timeout},
         )
-        result = connection.execute_script(request) if script else connection.execute(request)
+        with telemetry.span(
+            "ssh.execute",
+            component="ssh",
+            kind="client",
+            correlation_id=request.command_id,
+            actor_type="OPERATOR",
+            actor_name=actor_name,
+            attributes={"command.mode": request.mode, "command.length": len(command)},
+        ) as span_state:
+            result = connection.execute_script(request) if script else connection.execute(request)
+            span_state["attributes"]["exit_code"] = result.exit_code
+            span_state["attributes"]["duration_ms"] = result.duration_ms
+            span_state["attributes"]["status"] = result.status
+            if result.status in {"ERROR", "TIMED_OUT"} or result.exit_code not in (None, 0):
+                span_state["status"] = "ERROR"
         if result.status == "TIMED_OUT":
             level = "WARNING"
         elif result.status == "ERROR" or (result.exit_code not in (None, 0)):
@@ -330,6 +413,15 @@ class CommandService:
             published_server_id=None,
             lease_id=None,
             agent_id=None,
+        )
+        self._record_session(
+            connection=connection,
+            request=request,
+            result=result,
+            actor_name=actor_name,
+            agent_id=None,
+            published_server_id=None,
+            lease_id=None,
         )
         return result.to_dict()
 

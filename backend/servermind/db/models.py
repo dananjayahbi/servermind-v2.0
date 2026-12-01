@@ -67,6 +67,21 @@ class ServerProfile(Base, TimestampMixin):
         String(32), default="unclassified", nullable=False
     )
     sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # Fleet identity and lifecycle (FLT-01..FLT-21)
+    environment: Mapped[str] = mapped_column(String(24), default="dev", nullable=False)
+    bastion_profile_id: Mapped[str | None] = mapped_column(String(36))
+    credential_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    credential_rotated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    certificate_path: Mapped[str | None] = mapped_column(Text)
+    certificate_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    agent_forwarding: Mapped[str] = mapped_column(
+        String(24), default="disabled", nullable=False
+    )
+    maintenance_mode: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    maintenance_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    maintenance_note: Mapped[str | None] = mapped_column(Text)
+    blueprint_id: Mapped[str | None] = mapped_column(String(36))
+    decommissioned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     published_servers: Mapped[list[PublishedServer]] = relationship(
         back_populates="profile", cascade="save-update, merge"
@@ -344,10 +359,15 @@ class AuditEvent(Base):
         Index("ix_audit_category_level", "category", "level", "ts"),
         Index("ix_audit_agent_ts", "agent_id", "ts"),
         Index("ix_audit_correlation", "correlation_id"),
+        Index("ix_audit_seq", "seq", unique=True),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    # Tamper-evident hash chain (OBS-14)
+    seq: Mapped[int | None] = mapped_column(Integer)
+    prev_hash: Mapped[str | None] = mapped_column(String(64))
+    entry_hash: Mapped[str | None] = mapped_column(String(64))
     category: Mapped[str] = mapped_column(String(24), nullable=False)
     level: Mapped[str] = mapped_column(String(16), nullable=False)
     actor_type: Mapped[str] = mapped_column(String(16), default="SYSTEM", nullable=False)
@@ -403,10 +423,108 @@ class Workflow(Base, TimestampMixin):
     variables: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
     tags: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
     template_key: Mapped[str | None] = mapped_column(String(80))
+    version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    published: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    published_version: Mapped[int | None] = mapped_column(Integer)
+    inputs: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    outputs: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    limits: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    concurrency_group: Mapped[str | None] = mapped_column(String(80))
 
     executions: Mapped[list[WorkflowExecution]] = relationship(
         back_populates="workflow", cascade="all, delete-orphan"
     )
+    versions: Mapped[list[WorkflowVersion]] = relationship(
+        back_populates="workflow", cascade="all, delete-orphan"
+    )
+    triggers: Mapped[list[WorkflowTrigger]] = relationship(
+        back_populates="workflow", cascade="all, delete-orphan"
+    )
+
+
+class WorkflowVersion(Base):
+    __tablename__ = "workflow_versions"
+    __table_args__ = (
+        Index("uq_workflow_version", "workflow_id", "version", unique=True),
+        Index("ix_workflow_versions_created", "workflow_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    workflow_id: Mapped[str] = mapped_column(
+        ForeignKey("workflows.id", ondelete="CASCADE"), nullable=False
+    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    nodes: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    edges: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    variables: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    inputs: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    outputs: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    limits: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    concurrency_group: Mapped[str | None] = mapped_column(String(80))
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[str] = mapped_column(String(120), default="operator", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    workflow: Mapped[Workflow] = relationship(back_populates="versions")
+
+
+class WorkflowTrigger(Base, TimestampMixin):
+    __tablename__ = "workflow_triggers"
+    __table_args__ = (Index("ix_workflow_triggers_kind", "workflow_id", "kind"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    workflow_id: Mapped[str] = mapped_column(
+        ForeignKey("workflows.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    kind: Mapped[str] = mapped_column(String(24), default="webhook", nullable=False)
+    config: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    secret: Mapped[str | None] = mapped_column(String(160))
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    last_fired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    meta: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+
+    workflow: Mapped[Workflow] = relationship(back_populates="triggers")
+
+
+class WorkflowSecret(Base, TimestampMixin):
+    __tablename__ = "workflow_secrets"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(80), unique=True, nullable=False)
+    value_enc: Mapped[str] = mapped_column(Text, nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[str] = mapped_column(String(120), default="operator", nullable=False)
+
+
+class WorkflowHttpAuth(Base, TimestampMixin):
+    __tablename__ = "workflow_http_auth"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(80), unique=True, nullable=False)
+    kind: Mapped[str] = mapped_column(String(24), default="bearer", nullable=False)
+    username: Mapped[str | None] = mapped_column(String(160))
+    secret_enc: Mapped[str | None] = mapped_column(Text)
+    header_name: Mapped[str | None] = mapped_column(String(120))
+    description: Mapped[str | None] = mapped_column(Text)
+
+
+class WorkflowSnippet(Base, TimestampMixin):
+    __tablename__ = "workflow_snippets"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    category: Mapped[str] = mapped_column(String(80), default="general", nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    node: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    tags: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+
 
 
 class WorkflowExecution(Base, TimestampMixin):
@@ -433,8 +551,50 @@ class WorkflowExecution(Base, TimestampMixin):
         DateTime(timezone=True), default=utcnow, nullable=False
     )
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    workflow_version: Mapped[int | None] = mapped_column(Integer)
+    graph: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    checkpoint: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    outputs: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    artifacts: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    trigger: Mapped[str] = mapped_column(String(40), default="manual", nullable=False)
+    dry_run: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    mode: Mapped[str] = mapped_column(String(24), default="RUN", nullable=False)
+    parent_execution_id: Mapped[str | None] = mapped_column(String(36))
+    resumed_from: Mapped[str | None] = mapped_column(String(36))
+    pause_requested: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    step_mode: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    concurrency_group: Mapped[str | None] = mapped_column(String(80))
+    limits: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    metrics: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    compensations: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON, default=list, nullable=False
+    )
 
     workflow: Mapped[Workflow] = relationship(back_populates="executions")
+
+
+class WorkflowNodeApproval(Base, TimestampMixin):
+    """A human decision required by an approval node inside an execution."""
+
+    __tablename__ = "workflow_node_approvals"
+    __table_args__ = (
+        Index("ix_workflow_approvals_execution", "execution_id", "status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    execution_id: Mapped[str] = mapped_column(
+        ForeignKey("workflow_executions.id", ondelete="CASCADE"), nullable=False
+    )
+    node_id: Mapped[str] = mapped_column(String(120), nullable=False)
+    node_label: Mapped[str | None] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(24), default="PENDING", nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    requested_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resolved_by: Mapped[str | None] = mapped_column(String(120))
+    note: Mapped[str | None] = mapped_column(Text)
 
 
 class UploadArtifact(Base):
@@ -576,29 +736,444 @@ class AgentContext(Base, TimestampMixin):
     meta: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
 
 
+# ---------------------------------------------------------------------------
+# Fleet management (FLT-01..FLT-21)
+# ---------------------------------------------------------------------------
+
+
+class ServerGroup(Base, TimestampMixin):
+    """An operator-defined bundle of server profiles for bulk operations."""
+
+    __tablename__ = "server_groups"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(80), unique=True, nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    color: Mapped[str] = mapped_column(String(24), default="teal", nullable=False)
+    member_ids: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    tags: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+
+
+class ServerRunbook(Base, TimestampMixin):
+    """Operational knowledge attached to a server profile."""
+
+    __tablename__ = "server_runbooks"
+    __table_args__ = (Index("ix_runbooks_profile", "profile_id", "sort_order"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    profile_id: Mapped[str] = mapped_column(
+        ForeignKey("server_profiles.id", ondelete="CASCADE"), nullable=False
+    )
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    kind: Mapped[str] = mapped_column(String(32), default="note", nullable=False)
+    content: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    tags: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+
+class ServerBlueprint(Base, TimestampMixin):
+    """A repeatable provisioning baseline for new hosts."""
+
+    __tablename__ = "server_blueprints"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(120), unique=True, nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    spec: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    last_applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class TopologyEdge(Base, TimestampMixin):
+    """A dependency or access edge between two server profiles."""
+
+    __tablename__ = "topology_edges"
+    __table_args__ = (
+        Index("ix_topology_source", "source_profile_id"),
+        Index("ix_topology_target", "target_profile_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    source_profile_id: Mapped[str] = mapped_column(
+        ForeignKey("server_profiles.id", ondelete="CASCADE"), nullable=False
+    )
+    target_profile_id: Mapped[str] = mapped_column(
+        ForeignKey("server_profiles.id", ondelete="CASCADE"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(String(32), default="depends_on", nullable=False)
+    label: Mapped[str | None] = mapped_column(String(160))
+    meta: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+
+
+class InventorySnapshot(Base):
+    """A point-in-time package or service inventory for one server profile."""
+
+    __tablename__ = "inventory_snapshots"
+    __table_args__ = (Index("ix_inventory_profile_kind", "profile_id", "kind", "captured_at"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    profile_id: Mapped[str] = mapped_column(
+        ForeignKey("server_profiles.id", ondelete="CASCADE"), nullable=False
+    )
+    published_server_id: Mapped[str | None] = mapped_column(String(36))
+    kind: Mapped[str] = mapped_column(String(24), nullable=False)
+    items: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    source: Mapped[str] = mapped_column(String(32), default="command", nullable=False)
+    captured_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+
+class DesiredState(Base, TimestampMixin):
+    """The declared baseline used to detect drift on a server."""
+
+    __tablename__ = "desired_states"
+
+    profile_id: Mapped[str] = mapped_column(
+        ForeignKey("server_profiles.id", ondelete="CASCADE"), primary_key=True
+    )
+    spec: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    status: Mapped[str] = mapped_column(String(24), default="UNKNOWN", nullable=False)
+    drift: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class MetricAlertRule(Base, TimestampMixin):
+    """A threshold rule evaluated against scheduled metric snapshots."""
+
+    __tablename__ = "metric_alert_rules"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(120), unique=True, nullable=False)
+    metric: Mapped[str] = mapped_column(String(40), default="cpu_percent", nullable=False)
+    operator: Mapped[str] = mapped_column(String(8), default=">", nullable=False)
+    threshold: Mapped[float] = mapped_column(Float, default=90.0, nullable=False)
+    severity: Mapped[str] = mapped_column(String(16), default="warning", nullable=False)
+    scope: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    sustained_samples: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    cooldown_sec: Mapped[int] = mapped_column(Integer, default=1800, nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    channels: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    last_fired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class MetricAlert(Base):
+    """One fired metric alert."""
+
+    __tablename__ = "metric_alerts"
+    __table_args__ = (Index("ix_metric_alerts_created", "created_at"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    rule_id: Mapped[str | None] = mapped_column(
+        ForeignKey("metric_alert_rules.id", ondelete="SET NULL")
+    )
+    published_server_id: Mapped[str | None] = mapped_column(String(36))
+    profile_id: Mapped[str | None] = mapped_column(String(36))
+    metric: Mapped[str] = mapped_column(String(40), nullable=False)
+    value: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    threshold: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    severity: Mapped[str] = mapped_column(String(16), default="warning", nullable=False)
+    message: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    acknowledged_by: Mapped[str | None] = mapped_column(String(120))
+
+
+class SshCertificate(Base, TimestampMixin):
+    """Metadata for a short-lived SSH user certificate."""
+
+    __tablename__ = "ssh_certificates"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    profile_id: Mapped[str | None] = mapped_column(String(36))
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    key_id: Mapped[str] = mapped_column(String(160), default="", nullable=False)
+    principals: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    certificate_path: Mapped[str | None] = mapped_column(Text)
+    public_key_path: Mapped[str | None] = mapped_column(Text)
+    serial: Mapped[int | None] = mapped_column(Integer)
+    valid_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    valid_before: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(24), default="ACTIVE", nullable=False)
+    issued_by: Mapped[str] = mapped_column(String(120), default="operator", nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    meta: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+
+
+class HostKeyRecord(Base, TimestampMixin):
+    """Pinned host-key trust state and change requests."""
+
+    __tablename__ = "host_key_records"
+    __table_args__ = (
+        Index("uq_host_key_host_port", "hostname", "port", unique=True),
+        Index("ix_host_key_status", "status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    hostname: Mapped[str] = mapped_column(String(255), nullable=False)
+    port: Mapped[int] = mapped_column(Integer, default=22, nullable=False)
+    key_type: Mapped[str | None] = mapped_column(String(64))
+    fingerprint: Mapped[str | None] = mapped_column(String(160))
+    previous_fingerprint: Mapped[str | None] = mapped_column(String(160))
+    status: Mapped[str] = mapped_column(String(24), default="trusted", nullable=False)
+    first_seen: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_seen: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    approved_by: Mapped[str | None] = mapped_column(String(120))
+    meta: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+
+
+class AddressRecord(Base, TimestampMixin):
+    """Resolved addresses for a profile, used to detect dynamic-host drift."""
+
+    __tablename__ = "address_records"
+
+    profile_id: Mapped[str] = mapped_column(
+        ForeignKey("server_profiles.id", ondelete="CASCADE"), primary_key=True
+    )
+    addresses: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    previous_addresses: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    changed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    note: Mapped[str | None] = mapped_column(Text)
+
+
+class DiscoveryJob(Base, TimestampMixin):
+    """A network discovery run that requires explicit operator approval."""
+
+    __tablename__ = "discovery_jobs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    cidr: Mapped[str] = mapped_column(String(255), nullable=False)
+    ports: Mapped[list[int]] = mapped_column(JSON, default=list, nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(24), default="PENDING_APPROVAL", nullable=False
+    )
+    found: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    approved_by: Mapped[str | None] = mapped_column(String(120))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error: Mapped[str | None] = mapped_column(Text)
+    meta: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+
+
+class FleetImport(Base, TimestampMixin):
+    """A parsed import waiting for operator review."""
+
+    __tablename__ = "fleet_imports"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    source: Mapped[str] = mapped_column(String(24), nullable=False)
+    filename: Mapped[str | None] = mapped_column(String(255))
+    status: Mapped[str] = mapped_column(String(24), default="PREVIEW", nullable=False)
+    entries: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    summary: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    committed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class DecommissionJob(Base, TimestampMixin):
+    """The drain, archive, revoke, delete lifecycle for a server profile."""
+
+    __tablename__ = "decommission_jobs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    profile_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    profile_name: Mapped[str | None] = mapped_column(String(160))
+    status: Mapped[str] = mapped_column(String(24), default="DRAINING", nullable=False)
+    reason: Mapped[str | None] = mapped_column(Text)
+    requested_by: Mapped[str] = mapped_column(String(120), default="operator", nullable=False)
+    steps: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    archive_path: Mapped[str | None] = mapped_column(Text)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class SessionRecording(Base):
+    """A command transcript recorded for accountability across jump hosts."""
+
+    __tablename__ = "session_recordings"
+    __table_args__ = (Index("ix_recordings_started", "started_at"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    connection_id: Mapped[str | None] = mapped_column(String(36))
+    profile_id: Mapped[str | None] = mapped_column(String(36))
+    published_server_id: Mapped[str | None] = mapped_column(String(36))
+    lease_id: Mapped[str | None] = mapped_column(String(36))
+    actor_type: Mapped[str] = mapped_column(String(16), default="SYSTEM", nullable=False)
+    actor_name: Mapped[str | None] = mapped_column(String(120))
+    agent_id: Mapped[str | None] = mapped_column(String(36))
+    jump_path: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    status: Mapped[str] = mapped_column(String(24), default="ACTIVE", nullable=False)
+    entries: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    byte_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+# ---------------------------------------------------------------------------
+# Observability (OBS-01..OBS-16)
+# ---------------------------------------------------------------------------
+
+
+class TraceSpan(Base):
+    """One unit of work in a distributed trace."""
+
+    __tablename__ = "trace_spans"
+    __table_args__ = (
+        Index("ix_spans_trace", "trace_id", "start_at"),
+        Index("ix_spans_start", "start_at"),
+        Index("ix_spans_name", "name", "start_at"),
+        Index("ix_spans_correlation", "correlation_id"),
+        Index("ix_spans_execution", "workflow_execution_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    trace_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    span_id: Mapped[str] = mapped_column(String(16), nullable=False)
+    parent_span_id: Mapped[str | None] = mapped_column(String(16))
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), default="internal", nullable=False)
+    component: Mapped[str] = mapped_column(String(32), default="app", nullable=False)
+    status: Mapped[str] = mapped_column(String(8), default="OK", nullable=False)
+    start_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    end_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+    duration_ms: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    actor_type: Mapped[str] = mapped_column(String(16), default="SYSTEM", nullable=False)
+    actor_name: Mapped[str | None] = mapped_column(String(120))
+    agent_id: Mapped[str | None] = mapped_column(String(36))
+    lease_id: Mapped[str | None] = mapped_column(String(36))
+    published_server_id: Mapped[str | None] = mapped_column(String(36))
+    workflow_execution_id: Mapped[str | None] = mapped_column(String(36))
+    correlation_id: Mapped[str | None] = mapped_column(String(64))
+    attributes: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    events: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+
+
+class ServiceObjective(Base, TimestampMixin):
+    """An SLO with an error budget over a rolling window."""
+
+    __tablename__ = "service_objectives"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(120), unique=True, nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(String(32), default="success_rate", nullable=False)
+    target: Mapped[float] = mapped_column(Float, default=99.0, nullable=False)
+    threshold_ms: Mapped[int] = mapped_column(Integer, default=2000, nullable=False)
+    threshold_sec: Mapped[int] = mapped_column(Integer, default=300, nullable=False)
+    window_days: Mapped[int] = mapped_column(Integer, default=30, nullable=False)
+    scope: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+
+class SavedSearch(Base, TimestampMixin):
+    """A reusable observability or audit filter."""
+
+    __tablename__ = "saved_searches"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    kind: Mapped[str] = mapped_column(String(24), default="audit", nullable=False)
+    query: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    pinned: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    owner: Mapped[str] = mapped_column(String(120), default="operator", nullable=False)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AlertDelivery(Base):
+    """One attempt to deliver an alert to a chat, email, or webhook channel."""
+
+    __tablename__ = "alert_deliveries"
+    __table_args__ = (Index("ix_alert_deliveries_created", "created_at"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    alert_id: Mapped[str | None] = mapped_column(String(36))
+    rule_id: Mapped[str | None] = mapped_column(String(36))
+    channel: Mapped[str] = mapped_column(String(24), nullable=False)
+    target: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16), default="SENT", nullable=False)
+    error: Mapped[str | None] = mapped_column(Text)
+    detail: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+
+class AuditAnchor(Base):
+    """A signed-off chain head that makes later truncation detectable."""
+
+    __tablename__ = "audit_anchors"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    entry_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    actor: Mapped[str] = mapped_column(String(120), default="operator", nullable=False)
+    note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+
 
 __all__ = [
     "AccessRequest",
+    "AddressRecord",
     "Agent",
     "AgentContext",
+    "AlertDelivery",
     "AppSetting",
     "ApprovalRequest",
+    "AuditAnchor",
     "AuditEvent",
     "Base",
     "CommandRecord",
+    "DecommissionJob",
+    "DesiredState",
+    "DiscoveryJob",
+    "FleetImport",
+    "HostKeyRecord",
     "IdempotencyRecord",
+    "InventorySnapshot",
     "Lease",
     "LeaseBundle",
     "LeaseQueue",
     "LeaseReservation",
+    "MetricAlert",
+    "MetricAlertRule",
     "PublishedServer",
+    "SavedSearch",
+    "ServerBlueprint",
+    "ServerGroup",
     "ServerMetric",
     "ServerPool",
     "ServerProfile",
+    "ServerRunbook",
+    "ServiceObjective",
+    "SessionRecording",
+    "SshCertificate",
+    "TopologyEdge",
+    "TraceSpan",
     "TunnelRecord",
     "UploadArtifact",
     "Workflow",
     "WorkflowExecution",
+    "WorkflowHttpAuth",
+    "WorkflowNodeApproval",
+    "WorkflowSecret",
+    "WorkflowSnippet",
+    "WorkflowTrigger",
+    "WorkflowVersion",
     "new_id",
     "utcnow",
 ]
