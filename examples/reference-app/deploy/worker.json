@@ -1,0 +1,13 @@
+{
+  "name": "worker-1",
+  "published_server_alias": "worker-1",
+  "stack": "custom",
+  "source_dir": "C:/src/storefront",
+  "app_root": "/srv/worker",
+  "service_name": "storefront-worker",
+  "build_command": "python -m compileall app",
+  "build_output_dir": "app",
+  "health_command": "systemctl is-active storefront-worker",
+  "reload_command": "systemctl restart {{service}}",
+  "migrations_reversible": true
+}

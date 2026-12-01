@@ -1,0 +1,6 @@
+name: servermind-example
+runtime:
+  name: python
+  options:
+    virtualenv: venv
+description: Declare ServerMind profiles, published servers, and agents as infrastructure.

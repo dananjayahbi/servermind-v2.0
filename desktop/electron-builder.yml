@@ -1,0 +1,67 @@
+appId: com.servermind.desktop
+productName: ServerMind
+copyright: Copyright © 2026 ServerMind
+
+directories:
+  output: release
+  buildResources: build
+
+files:
+  - electron/**/*
+  - package.json
+  - "!**/*.map"
+
+extraResources:
+  - from: ../frontend/out
+    to: console
+  - from: ../backend/dist/servermind-backend
+    to: backend
+  - from: ../docs
+    to: docs
+  - from: build/icon.png
+    to: icon.png
+
+asar: true
+compression: normal
+generateUpdatesFilesForAllChannels: true
+detectUpdateChannel: true
+protocols:
+  - name: ServerMind
+    schemes:
+      - servermind
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  artifactName: ${productName}-${version}-Setup.${ext}
+  verifyUpdateCodeSignature: true
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  deleteAppDataOnUninstall: false
+  differentialPackage: true
+
+linux:
+  target:
+    - AppImage
+    - deb
+  category: Development
+  maintainer: ServerMind
+
+mac:
+  target:
+    - dmg
+    - zip
+  category: public.app-category.developer-tools
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  extendInfo:
+    NSUserNotificationAlertStyle: alert

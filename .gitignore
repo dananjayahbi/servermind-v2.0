@@ -1,1 +1,48 @@
-servermind-v1.0/
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Node / Next
+node_modules/
+.next/
+out/
+dist/
+build/
+frontend/AGENTS.md
+
+# Desktop build resources are source, not output
+!desktop/build/
+!desktop/build/icon.ico
+!desktop/build/icon.png
+*.tsbuildinfo
+.eslintcache
+
+# Runtime data
+.servermind/
+.servermind-*/
+*.db
+*.db-wal
+*.db-shm
+*.log
+
+# Local environment
+.env
+.env.local
+.env.*.local
+
+# Desktop build artifacts
+release/
+desktop/release/
+desktop/node_modules/
+
+# OS
+.DS_Store
+Thumbs.db

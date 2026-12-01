@@ -1,0 +1,59 @@
+{
+  "$schema": "https://raw.githubusercontent.com/devorchestrator/schema/v1/schema.json",
+  "_documentation": "ServerMind v2.0 local services. Backend 47831 (FastAPI + MCP), console 47832 during development. Production serves the exported console from the backend.",
+  "project_name": "ServerMind v2.0",
+  "version": "2.0.0",
+  "root_directory": "E:/My_GitHub_Repos/servermind-v2.0",
+  "editor": {
+    "type": "vscode"
+  },
+  "global_environment": {
+    "PYTHONUNBUFFERED": "1",
+    "SERVERMIND_HOME": "E:/My_GitHub_Repos/servermind-v2.0/.servermind-dev"
+  },
+  "profiles": {
+    "default": {
+      "SERVICES": ["backend", "console"]
+    },
+    "backend_only": {
+      "SERVICES": ["backend"]
+    },
+    "console_only": {
+      "SERVICES": ["console"]
+    }
+  },
+  "services": [
+    {
+      "id": "backend",
+      "name": "ServerMind Backend + MCP",
+      "working_directory": "./",
+      "command": ".venv/Scripts/servermind.exe serve --port 47831",
+      "ports": [47831],
+      "health_check": {
+        "type": "http",
+        "url": "http://127.0.0.1:47831/api/v1/health",
+        "expected_status": [200],
+        "timeout_seconds": 60,
+        "interval_seconds": 2
+      },
+      "auto_restart": false,
+      "depends_on": []
+    },
+    {
+      "id": "console",
+      "name": "ServerMind Console (dev)",
+      "working_directory": "./frontend",
+      "command": "npm run dev",
+      "ports": [47832],
+      "health_check": {
+        "type": "http",
+        "url": "http://localhost:47832/dashboard/",
+        "expected_status": [200],
+        "timeout_seconds": 120,
+        "interval_seconds": 2
+      },
+      "auto_restart": false,
+      "depends_on": ["backend"]
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "database": {
+    "configured": true,
+    "dialect": "sqlite",
+    "driver": "pysqlite",
+    "url": "sqlite+pysqlite:///sandbox/servermind.db",
+    "sqlite": true,
+    "schema_version": 9
+  },
+  "schema": {
+    "compatible": true,
+    "current": 9,
+    "supported": 9,
+    "reason": null,
+    "migrations_recorded": 9,
+    "migration_registry": 9
+  },
+  "backups": { "total": 1, "verified": 1, "size_bytes": 4096, "latest": null, "enabled": true },
+  "wal": { "archives": 2, "enabled": true },
+  "archives": 0,
+  "retention_runs": 1,
+  "rotations": 0,
+  "events": { "pending": 0, "failed": 0, "delivered": 1, "dead": 0, "total": 1 },
+  "workspaces": { "count": 1, "active": "Default workspace", "pending": null },
+  "replica": { "configured": false, "enabled": false, "url": null, "reachable": false },
+  "profiles": 0,
+  "generated_at": "2026-01-01T00:00:00+00:00"
+}

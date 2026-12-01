@@ -1,0 +1,53 @@
+{
+  "generated_at": "2026-12-01T16:43:06.540474+00:00",
+  "environment": {
+    "platform": "Windows-11-10.0.26120-SP0",
+    "python": "3.14.0",
+    "cpu_count": 16,
+    "database": "sqlite",
+    "topology": "separate backend process, loopback mock SSH, SQLite WAL",
+    "db_pool_size": "50 (default)"
+  },
+  "workloads": {
+    "http_health": {
+      "iterations": 200,
+      "errors": 0,
+      "elapsed_sec": 0.845,
+      "throughput_per_sec": 236.7,
+      "p50_ms": 195.5,
+      "p95_ms": 249.09,
+      "max_ms": 252.6,
+      "concurrency": 50
+    },
+    "agent_leases": {
+      "iterations": 200,
+      "errors": 0,
+      "elapsed_sec": 3.769,
+      "throughput_per_sec": 53.1,
+      "p50_ms": 914.53,
+      "p95_ms": 1028.95,
+      "max_ms": 1176.32,
+      "concurrency": 50
+    },
+    "lease_heartbeat": {
+      "iterations": 200,
+      "errors": 0,
+      "elapsed_sec": 7.956,
+      "throughput_per_sec": 25.1,
+      "p50_ms": 1950.25,
+      "p95_ms": 2054.94,
+      "max_ms": 2236.83,
+      "concurrency": 50
+    },
+    "ssh_command": {
+      "iterations": 30,
+      "errors": 0,
+      "elapsed_sec": 1.551,
+      "throughput_per_sec": 19.3,
+      "p50_ms": 51.93,
+      "p95_ms": 63.51,
+      "max_ms": 75.28,
+      "commands": 30
+    }
+  }
+}

@@ -1,0 +1,81 @@
+{
+  "$schema": "https://raw.githubusercontent.com/devorchestrator/schema/v1/schema.json",
+  "_documentation": "ServerMind MCP: Python MCP backend in SSE mode on 17433 (the IPC bridge chooses its own port) and the Next.js dashboard on 17435. Use the dashboard card's Dev/Prod selector to run next dev or rebuild and serve production.",
+  "project_name": "ServerMind MCP",
+  "version": "1.0.0",
+  "root_directory": "E:/My_GitHub_Repos/ServerMind-MCP",
+  "editor": {
+    "type": "vscode"
+  },
+  "global_environment": {
+    "PYTHONUNBUFFERED": "1"
+  },
+  "profiles": {
+    "default": {
+      "SERVICES": [
+        "mcp_backend",
+        "nextjs_ui"
+      ]
+    },
+    "backend_only": {
+      "SERVICES": [
+        "mcp_backend"
+      ]
+    },
+    "ui_only": {
+      "SERVICES": [
+        "nextjs_ui"
+      ]
+    }
+  },
+  "services": [
+    {
+      "id": "mcp_backend",
+      "name": "MCP Backend (SSE)",
+      "working_directory": "./",
+      "command": "python -m mcp_server --transport sse --sse-port 17433",
+      "ports": [
+        17433
+      ],
+      "health_check": {
+        "type": "tcp",
+        "host": "127.0.0.1",
+        "port": 17433,
+        "timeout_seconds": 30,
+        "interval_seconds": 2
+      },
+      "auto_restart": false,
+      "depends_on": []
+    },
+    {
+      "id": "nextjs_ui",
+      "name": "Next.js Dashboard",
+      "working_directory": "./nextjs-ui",
+      "command": "npm run dev",
+      "ports": [
+        17435
+      ],
+      "health_check": {
+        "type": "http",
+        "url": "http://127.0.0.1:17435",
+        "expected_status": [
+          200,
+          304
+        ],
+        "timeout_seconds": 120,
+        "interval_seconds": 2
+      },
+      "nextjs": {
+        "dev_command": "npm run dev",
+        "build_command": "npm run build",
+        "start_command": "npm run start",
+        "default_mode": "development",
+        "build_timeout_seconds": 900
+      },
+      "auto_restart": false,
+      "depends_on": [
+        "mcp_backend"
+      ]
+    }
+  ]
+}

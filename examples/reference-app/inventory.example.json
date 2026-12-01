@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "app_settings": {
+    "ipc_port": 17433,
+    "ui_theme": "light",
+    "log_buffer_size": 500,
+    "log_max_file_size_mb": 20
+  },
+  "server_profiles": [
+    {
+      "id": "ref-web-1",
+      "display_name": "web-1",
+      "hostname": "127.0.0.1",
+      "port": 2222,
+      "username": "demo",
+      "ppk_file_path": "",
+      "auth_method": "password",
+      "password": "demo",
+      "notes": "Reference web node (sandbox)"
+    },
+    {
+      "id": "ref-web-2",
+      "display_name": "web-2",
+      "hostname": "127.0.0.1",
+      "port": 2223,
+      "username": "demo",
+      "ppk_file_path": "",
+      "auth_method": "password",
+      "password": "demo",
+      "notes": "Reference web node (sandbox)"
+    },
+    {
+      "id": "ref-worker-1",
+      "display_name": "worker-1",
+      "hostname": "127.0.0.1",
+      "port": 2224,
+      "username": "demo",
+      "ppk_file_path": "",
+      "auth_method": "password",
+      "password": "demo",
+      "notes": "Reference worker node (sandbox)"
+    },
+    {
+      "id": "ref-db-1",
+      "display_name": "db-1",
+      "hostname": "127.0.0.1",
+      "port": 2225,
+      "username": "demo",
+      "ppk_file_path": "",
+      "auth_method": "password",
+      "password": "demo",
+      "notes": "Reference database node (sandbox)"
+    },
+    {
+      "id": "ref-broken",
+      "display_name": "",
+      "hostname": "127.0.0.1",
+      "port": 70000,
+      "username": "",
+      "ppk_file_path": "",
+      "auth_method": "password",
+      "notes": "Intentionally invalid entry for the import preview"
+    }
+  ]
+}
