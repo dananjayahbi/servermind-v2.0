@@ -37,8 +37,8 @@ MCP gateway ── per-request agent key ──┐
 | `servermind/core/` | Config, security, events, error taxonomy |
 | `servermind/db/` | SQLAlchemy models, engine, migrations, seed |
 | `servermind/ssh/` | Connection runtime, PPK, exec, shell, SFTP, keep-alive, reconnect |
-| `servermind/services/` | Profiles, agents, published servers, leases, access, commands, uploads, tunnels, settings, workflows, analytics, audit |
-| `servermind/mcp/` | Tool catalogue, direct operations, HTTP client, stdio bridge |
+| `servermind/services/` | Profiles, agents, published servers, leases, scheduling rules, access, commands, uploads, tunnels, settings, workflows, analytics, audit, approvals, context, federation, idempotency |
+| `servermind/mcp/` | Tool catalogue, profiles and policy, risk analysis, response shaping, budgets, direct operations, HTTP client, stdio bridge |
 | `servermind/workflows/` | Template seed data and async execution engine |
 | `servermind/api/` | REST routers, auth dependencies, WebSockets |
 
@@ -54,7 +54,32 @@ A live SSH connection the operator has deliberately exposed to agents. A profile
 
 ### Lease
 
-An exclusive, time-boxed claim by one agent on one published server. The database enforces at most one `ACTIVE` lease per published server with a partial unique index. Every authorized agent action slides the expiry forward. Expired leases are swept every five seconds and checked on every operation.
+An exclusive, time-boxed claim by one agent on one published server. The database enforces at most one `ACTIVE` exclusive lease per published server with a partial unique index; shared read-only observers may coexist with the single writer. Every authorized agent action slides the expiry forward, and a grace window protects short heartbeat gaps. Expired, dead-agent, and reservation-ended leases are swept every five seconds and checked on every operation.
+
+### Lease scheduling
+
+The lease service is the single scheduling authority. It supports:
+
+- FIFO, priority, and fair-share wait queues with queue position and wait estimates.
+- Scheduled reservations that activate at their window and can preempt lower-priority work.
+- Atomic multi-server bundles that claim all targets or none.
+- Preemption with a checkpoint and an automatic resume queue entry for the victim.
+- Per-agent, per-role, and per-team quotas; zero or blank means unlimited.
+- Per-class TTL policy (production shorter, lab longer).
+- Lease intent annotations (`task`, `ticket`, `expected_duration_sec`, `requester`).
+- Lease capability scopes: `commands`, `files`, `deploy`, `terminal`, `observe`.
+- Break-glass leases with mandatory justification, a hard TTL cap, and audit.
+- Server pools with slots plus affinity and anti-affinity tags.
+- Safe hours and blackout windows, disabled until the operator configures them.
+- Utilization, wait-time, contention, and weekday/hour heatmap analytics.
+
+Agent-scoped tunnels carry their lease and owner, and are torn down when the lease is released, revoked, expired, preempted, or handed off. Workspace context is persisted per agent so stateless MCP calls can share intent. Federation is opt-in through `peers.json` and constrained by a per-peer tool allowlist.
+
+### Agent capability plane
+
+Every agent key has a role profile (`observer`, `operator`, `deployer`, `incident_responder`, or `custom`), a scope bundle, an approval mode, a tool allowlist, argument policies, and budgets. The catalogue in `servermind/mcp/catalog.py` is the single source of truth for tool contracts and error remediation. `servermind/mcp/policy.py` enforces tool, scope, path, command, service, and tunnel policy. Mutating tools support dry runs and idempotency keys. Risky commands are scored and either auto-approved by policy or queued for operator review. Approvals are single-use and bound to the exact action arguments.
+
+Agent-scoped tunnels carry their lease and owner, and are torn down when the lease is released, revoked, or expired. Workspace context is persisted per agent so stateless MCP calls can share intent. Federation is opt-in through `peers.json` and constrained by a per-peer tool allowlist.
 
 ### Connection runtime
 
@@ -78,6 +103,10 @@ A single WebSocket at `/ws/events` streams:
 - `connection.state`
 - `published.changed`
 - `lease.changed`
+- `lease.queue`
+- `lease.reservation`
+- `lease.bundle`
+- `server.pool`
 - `access.changed`
 - `agent.changed`
 - `command.changed`
@@ -103,7 +132,7 @@ See [SECURITY.md](SECURITY.md).
 
 ## Persistence and migrations
 
-SQLite runs in WAL mode with a 15-second busy timeout and foreign keys enabled. The schema is versioned with `PRAGMA user_version`; the database is backed up before an upgrade. Tables include profiles, agents, published servers, leases, access requests, audit events, command records, workflows, executions, artifacts, settings, metrics, and tunnels.
+SQLite runs in WAL mode with a 15-second busy timeout and foreign keys enabled. The schema is versioned with `PRAGMA user_version`; the database is backed up before an upgrade. Tables include profiles, agents, published servers, leases, lease queues, reservations, bundles, server pools, access requests, audit events, command records, workflows, executions, artifacts, settings, metrics, and tunnels.
 
 ## Why no Prisma
 

@@ -5,16 +5,22 @@ import { apiGet } from "@/lib/api";
 import type {
   AccessRequest,
   Agent,
+  AgentMeta,
   AnalyticsSummary,
   AppSettings,
+  Approval,
   Artifact,
   Connection,
   HealthInfo,
   HostStats,
   Lease,
+  LeaseAnalytics,
   LogQueryResult,
   McpInfo,
   PublishedServer,
+  QueueEntry,
+  Reservation,
+  ServerPool,
   ServerProfile,
   Tunnel,
   Workflow,
@@ -31,7 +37,13 @@ export const qk = {
   connections: ["connections"] as const,
   connection: (id: string) => ["connections", id] as const,
   agents: ["agents"] as const,
+  agentMeta: ["agents", "meta"] as const,
+  approvals: ["approvals"] as const,
   leases: ["leases"] as const,
+  leaseQueue: (status?: string) => ["leases", "queue", status ?? "all"] as const,
+  reservations: ["leases", "reservations"] as const,
+  pools: ["leases", "pools"] as const,
+  leaseAnalytics: (days: number) => ["leases", "analytics", days] as const,
   access: ["access"] as const,
   logs: (params: string) => ["logs", params] as const,
   logCounts: ["logs-counts"] as const,
@@ -94,6 +106,25 @@ export function useAgents() {
   });
 }
 
+export function useAgentMeta() {
+  return useQuery({
+    queryKey: qk.agentMeta,
+    queryFn: () => apiGet<AgentMeta>("/api/v1/agents/meta"),
+    staleTime: 60000,
+  });
+}
+
+export function useApprovals(status?: string) {
+  return useQuery({
+    queryKey: [...qk.approvals, status ?? "all"] as const,
+    queryFn: () =>
+      apiGet<Approval[]>(
+        `/api/v1/approvals${status ? `?status=${encodeURIComponent(status)}` : ""}`,
+      ),
+    refetchInterval: 5000,
+  });
+}
+
 export function useLeases(options?: { status?: string; agentId?: string }) {
   const params = new URLSearchParams();
   if (options?.status) params.set("status", options.status);
@@ -114,6 +145,41 @@ export function useAccessRequests(status?: string) {
         `/api/v1/access-requests${status ? `?status=${encodeURIComponent(status)}` : ""}`,
       ),
     refetchInterval: 10000,
+  });
+}
+
+export function useLeaseQueue(status = "WAITING") {
+  return useQuery({
+    queryKey: qk.leaseQueue(status),
+    queryFn: () =>
+      apiGet<QueueEntry[]>(
+        `/api/v1/leases/queue${status ? `?status=${encodeURIComponent(status)}` : ""}`,
+      ),
+    refetchInterval: 5000,
+  });
+}
+
+export function useReservations() {
+  return useQuery({
+    queryKey: qk.reservations,
+    queryFn: () => apiGet<Reservation[]>("/api/v1/lease-reservations"),
+    refetchInterval: 15000,
+  });
+}
+
+export function useServerPools() {
+  return useQuery({
+    queryKey: qk.pools,
+    queryFn: () => apiGet<ServerPool[]>("/api/v1/server-pools"),
+    refetchInterval: 15000,
+  });
+}
+
+export function useLeaseAnalytics(days = 30) {
+  return useQuery({
+    queryKey: qk.leaseAnalytics(days),
+    queryFn: () => apiGet<LeaseAnalytics>(`/api/v1/leases/analytics?days=${days}`),
+    refetchInterval: 30000,
   });
 }
 

@@ -180,7 +180,21 @@ class MCPAuthMiddleware(BaseHTTPMiddleware):
         except AppError as exc:
             return JSONResponse(status_code=exc.status_code, content=exc.to_dict())
         request.state.agent = agent
-        return await call_next(request)
+        from servermind.mcp.request_context import reset_current_agent, set_current_agent
+
+        context_token = set_current_agent(agent)
+        try:
+            if request.method == "POST" and request.url.path.startswith("/mcp"):
+                try:
+                    async with state.budget.slot(
+                        agent.id, state.concurrency_limit(agent)
+                    ):
+                        return await call_next(request)
+                except AppError as exc:
+                    return JSONResponse(status_code=exc.status_code, content=exc.to_dict())
+            return await call_next(request)
+        finally:
+            reset_current_agent(context_token)
 
 
 def create_app(config: RuntimeConfig | None = None) -> FastAPI:

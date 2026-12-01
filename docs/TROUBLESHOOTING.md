@@ -21,7 +21,7 @@ Windows can map `.js` to `text/plain`. v2.0 pins JavaScript MIME types before mo
 
 ## `claim_server` returns `SERVER_BUSY`
 
-Another agent holds the lease. Wait for expiry, ask the operator to revoke it, or publish another slot for the same profile under a different alias.
+Another agent holds the exclusive lease. Retry with `claim_server wait=true` to join the queue, inspect `list_servers` for your queue position and estimate, use a shared read-only lease for observation, or ask the operator to publish another slot or create a pool.
 
 ## `SERVER_UNAVAILABLE`
 

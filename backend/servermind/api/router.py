@@ -9,6 +9,7 @@ from servermind.api.routes import (
     agent,
     agents,
     analytics,
+    approvals,
     auth,
     connections,
     health,
@@ -31,6 +32,7 @@ api_router.include_router(profiles.router)
 api_router.include_router(published.router)
 api_router.include_router(connections.router)
 api_router.include_router(agents.router)
+api_router.include_router(approvals.router)
 api_router.include_router(leases.router)
 api_router.include_router(access.router)
 api_router.include_router(terminal.router)

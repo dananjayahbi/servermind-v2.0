@@ -73,7 +73,7 @@ def test_agent_scopes_are_enforced(client: TestClient):
         json={"server": "anything"},
     )
     assert denied.status_code == 403
-    assert denied.json()["error"]["code"] == "FORBIDDEN"
+    assert denied.json()["error"]["code"] in {"FORBIDDEN", "TOOL_NOT_ALLOWED"}
 
 
 def test_mcp_requires_agent_key(client: TestClient):

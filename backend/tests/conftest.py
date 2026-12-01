@@ -14,12 +14,17 @@ from servermind.core.security import SecretBox
 from servermind.db.session import init_database
 from servermind.services.access import AccessRequestService
 from servermind.services.agents import AgentService
+from servermind.services.approvals import ApprovalService
 from servermind.services.audit import AuditService
 from servermind.services.commands import CommandService
+from servermind.services.context import ContextService
+from servermind.services.federation import PeerDirectory
+from servermind.services.idempotency import IdempotencyService
 from servermind.services.leases import LeaseService
 from servermind.services.profiles import ProfileService
 from servermind.services.published import PublishedService
 from servermind.services.settings import SettingsService
+from servermind.services.tunnels import TunnelService
 from servermind.services.uploads import UploadService
 from servermind.ssh.types import CommandResult, UploadResult
 
@@ -168,6 +173,12 @@ def services(config: RuntimeConfig):
         audit=audit,
         settings=settings,
     )
+    tunnels = TunnelService(runtime=runtime, broker=broker, audit=audit)
+    leases.tunnels = tunnels
+    approvals = ApprovalService(broker=broker, audit=audit)
+    idempotency = IdempotencyService()
+    context = ContextService(broker=broker)
+    federation = PeerDirectory(paths.root / "peers.json")
     yield {
         "paths": paths,
         "audit": audit,
@@ -180,4 +191,9 @@ def services(config: RuntimeConfig):
         "agents": agents,
         "commands": commands,
         "uploads": uploads,
+        "tunnels": tunnels,
+        "approvals": approvals,
+        "idempotency": idempotency,
+        "context": context,
+        "federation": federation,
     }

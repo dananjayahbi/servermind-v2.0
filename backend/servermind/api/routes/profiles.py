@@ -33,6 +33,7 @@ class ProfileCreate(BaseModel):
     notes: str | None = None
     color: str = "teal"
     tags: list[str] = []
+    server_class: str = "unclassified"
     sort_order: int = 0
 
 
@@ -56,6 +57,7 @@ class ProfileUpdate(BaseModel):
     notes: str | None = None
     color: str | None = None
     tags: list[str] | None = None
+    server_class: str | None = None
     sort_order: int | None = None
 
 

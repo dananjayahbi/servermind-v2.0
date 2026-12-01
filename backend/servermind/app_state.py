@@ -17,14 +17,19 @@ from servermind.core.events import EventBroker
 from servermind.core.security import SecretBox, generate_operator_token, write_owner_only
 from servermind.db.models import Agent
 from servermind.db.session import init_database, seed_defaults, session_scope
+from servermind.mcp.budget import BudgetManager
 from servermind.mcp.http_server import create_mcp
 from servermind.mcp.operations import AgentOperations
 from servermind.services.access import AccessRequestService
 from servermind.services.agents import AgentService
 from servermind.services.analytics import AnalyticsService
+from servermind.services.approvals import ApprovalService
 from servermind.services.audit import AuditService, set_audit_service
 from servermind.services.commands import CommandService
 from servermind.services.connections import ConnectionService
+from servermind.services.context import ContextService
+from servermind.services.federation import PeerDirectory
+from servermind.services.idempotency import IdempotencyService
 from servermind.services.leases import LeaseService
 from servermind.services.profiles import ProfileService
 from servermind.services.published import PublishedService
@@ -47,6 +52,7 @@ class AppState:
         self.operator_token = config.operator_token or generate_operator_token()
         self.broker = EventBroker()
         self.box = SecretBox(self.paths.secret_key)
+        self.budget = BudgetManager()
 
         init_database(self.paths, seed=False)
 
@@ -101,6 +107,12 @@ class AppState:
             settings=self.settings,
         )
         self.tunnels = TunnelService(runtime=self.runtime, broker=self.broker, audit=self.audit)
+        self.leases.tunnels = self.tunnels
+        self.agents.tunnels = self.tunnels
+        self.approvals = ApprovalService(broker=self.broker, audit=self.audit)
+        self.idempotency = IdempotencyService()
+        self.context = ContextService(broker=self.broker)
+        self.federation = PeerDirectory(self.paths.root / "peers.json")
         self.runtime.add_state_listener(self._on_connection_state)
         self.analytics = AnalyticsService()
         self.connections = ConnectionService(
@@ -145,6 +157,15 @@ class AppState:
             {"connection": connection.public(), "state": connection.state},
         )
 
+    def concurrency_limit(self, agent: Agent) -> int:
+        return max(
+            1,
+            int(
+                agent.max_concurrent_calls
+                or self.settings.get("agent_concurrency_default", 4)
+            ),
+        )
+
     def build_agent_operations(self, agent: Agent) -> AgentOperations:
         return AgentOperations(
             agent=agent,
@@ -155,6 +176,12 @@ class AppState:
             uploads=self.uploads,
             runtime=self.runtime,
             audit=self.audit,
+            settings=self.settings,
+            approvals=self.approvals,
+            idempotency=self.idempotency,
+            context=self.context,
+            tunnels=self.tunnels,
+            federation=self.federation,
         )
 
     # ------------------------------------------------------------------
@@ -171,6 +198,8 @@ class AppState:
         self.audit.start()
         self._write_runtime()
         await asyncio.to_thread(self.published.reconcile_startup)
+        await asyncio.to_thread(self.leases.reconcile_startup)
+        await asyncio.to_thread(self.tunnels.reconcile_startup)
         self._sweep_task = asyncio.create_task(self._lease_sweeper(), name="sm-lease-sweeper")
         self._housekeeping_task = asyncio.create_task(self._housekeeping(), name="sm-housekeeping")
         self.audit.emit(
@@ -229,6 +258,9 @@ class AppState:
                 expired = await asyncio.to_thread(self.leases.sweep_expired)
                 if expired:
                     logger.info("Expired %d lease(s)", expired)
+                summary = await asyncio.to_thread(self.leases.sweep_scheduling)
+                if any(summary.values()):
+                    logger.info("Lease scheduling sweep: %s", summary)
             except asyncio.CancelledError:
                 raise
             except Exception:
@@ -247,6 +279,8 @@ class AppState:
                 await asyncio.to_thread(_purge_workflow_executions, workflow_days)
                 await asyncio.to_thread(_purge_metrics, metrics_days)
                 await asyncio.to_thread(_purge_artifacts, self.paths.artifacts, artifact_days)
+                await asyncio.to_thread(self.idempotency.purge_expired)
+                await asyncio.to_thread(self.approvals.sweep_expired)
             except asyncio.CancelledError:
                 raise
             except Exception:

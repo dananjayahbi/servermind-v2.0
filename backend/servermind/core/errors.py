@@ -32,10 +32,21 @@ class AppError(Exception):
         super().__init__(self.message)
 
     def to_dict(self) -> dict[str, Any]:
+        entry: dict[str, Any] = {}
+        try:
+            from servermind.mcp.catalog import ERROR_CATALOGUE
+
+            entry = ERROR_CATALOGUE.get(self.code, {})
+        except Exception:
+            entry = {}
         return {
             "error": {
                 "code": self.code,
                 "message": self.message,
+                "retryable": entry.get("retryable", False),
+                "category": entry.get("category", "server"),
+                "remediation": entry.get("remediation")
+                or "Inspect the message and adjust the request.",
                 "details": self.details,
             }
         }
@@ -119,6 +130,38 @@ class LeaseNotOwnedError(ForbiddenError):
     code = "LEASE_NOT_OWNED"
 
 
+class LeaseCapabilityError(ForbiddenError):
+    code = "LEASE_CAPABILITY_DENIED"
+
+
+class LeaseQuotaError(ConflictError):
+    code = "LEASE_QUOTA_EXCEEDED"
+
+
+class LeaseBlackoutError(ForbiddenError):
+    code = "LEASE_OUTSIDE_SAFE_WINDOW"
+
+
+class LeaseReservationError(ConflictError):
+    code = "LEASE_RESERVATION_CONFLICT"
+
+
+class LeaseBundleError(ConflictError):
+    code = "LEASE_BUNDLE_FAILED"
+
+
+class QueueEntryNotFoundError(NotFoundError):
+    code = "QUEUE_ENTRY_NOT_FOUND"
+
+
+class ServerPoolNotFoundError(NotFoundError):
+    code = "SERVER_POOL_NOT_FOUND"
+
+
+class ServerPoolEmptyError(ConflictError):
+    code = "SERVER_POOL_EMPTY"
+
+
 class LeaseRequiredError(UnauthorizedError):
     code = "LEASE_REQUIRED"
 
@@ -171,3 +214,83 @@ class WorkflowError(AppError):
 
 class MCPError(AppError):
     code = "MCP_ERROR"
+
+
+class ToolNotAllowedError(ForbiddenError):
+    code = "TOOL_NOT_ALLOWED"
+
+
+class ArgumentPolicyError(ForbiddenError):
+    code = "ARGUMENT_POLICY_DENIED"
+
+
+class ConcurrencyLimitError(RateLimitError):
+    code = "CONCURRENCY_LIMITED"
+
+
+class OutputBudgetError(AppError):
+    code = "OUTPUT_BUDGET_EXCEEDED"
+    status_code = 413
+
+
+class ApprovalRequiredError(AppError):
+    code = "APPROVAL_REQUIRED"
+    status_code = 428
+
+
+class ApprovalNotFoundError(NotFoundError):
+    code = "APPROVAL_NOT_FOUND"
+
+
+class ApprovalExpiredError(ConflictError):
+    code = "APPROVAL_EXPIRED"
+
+
+class ApprovalRejectedError(ForbiddenError):
+    code = "APPROVAL_REJECTED"
+
+
+class ApprovalUsedError(ConflictError):
+    code = "APPROVAL_ALREADY_USED"
+
+
+class IdempotencyKeyReusedError(ConflictError):
+    code = "IDEMPOTENCY_KEY_REUSED"
+
+
+class ServiceNotAllowedError(ForbiddenError):
+    code = "SERVICE_NOT_ALLOWED"
+
+
+class FederationDisabledError(ForbiddenError):
+    code = "FEDERATION_DISABLED"
+
+
+class PeerNotFoundError(NotFoundError):
+    code = "PEER_NOT_FOUND"
+
+
+class PeerToolNotAllowedError(ForbiddenError):
+    code = "PEER_TOOL_NOT_ALLOWED"
+
+
+class FileNotFoundRemoteError(NotFoundError):
+    code = "FILE_NOT_FOUND"
+
+
+class FileTooLargeError(AppError):
+    code = "FILE_TOO_LARGE"
+    status_code = 413
+
+
+class RemotePathNotAllowedError(ForbiddenError):
+    code = "PATH_NOT_ALLOWED"
+
+
+class SyncFailedError(AppError):
+    code = "SYNC_FAILED"
+
+
+class TunnelFailedError(AppError):
+    code = "TUNNEL_FAILED"
+    status_code = 502

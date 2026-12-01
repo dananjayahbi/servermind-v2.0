@@ -63,6 +63,7 @@ const EMPTY: ProfileInput = {
   notes: "",
   color: "teal",
   tags: [],
+  server_class: "unclassified",
 };
 
 const colorChoices = [
@@ -153,6 +154,7 @@ export default function ServersPage() {
       notes: profile.notes ?? "",
       color: profile.color,
       tags: profile.tags,
+      server_class: profile.server_class || "unclassified",
     });
   }
 
@@ -182,6 +184,7 @@ export default function ServersPage() {
         notes: form.notes || null,
         color: form.color,
         tags: form.tags,
+        server_class: form.server_class || "unclassified",
       };
       if (creating || form.password) payload.password = form.password || null;
       if (creating || form.sudo_password) payload.sudo_password = form.sudo_password || null;
@@ -680,6 +683,20 @@ export default function ServersPage() {
                   }
                   placeholder="production, web"
                 />
+              </Field>
+              <Field label="Lease class" hint="prod, staging, lab">
+                <Select
+                  value={form.server_class ?? "unclassified"}
+                  onChange={(event) =>
+                    setForm((current) => ({ ...current, server_class: event.target.value }))
+                  }
+                >
+                  <option value="unclassified">Unclassified</option>
+                  <option value="prod">Production</option>
+                  <option value="staging">Staging</option>
+                  <option value="lab">Lab</option>
+                  <option value="dev">Development</option>
+                </Select>
               </Field>
               <Field label="Notes" className="sm:col-span-2">
                 <Textarea

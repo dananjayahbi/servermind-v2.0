@@ -101,15 +101,29 @@ class TunnelService:
             "remote_host": row.remote_host,
             "remote_port": row.remote_port,
             "status": row.status,
+            "owner_type": row.owner_type,
+            "agent_id": row.agent_id,
+            "lease_id": row.lease_id,
+            "auto_stop": row.auto_stop,
             "url": f"http://127.0.0.1:{row.local_port}/",
             "created_at": row.created_at.isoformat(),
             "stopped_at": row.stopped_at.isoformat() if row.stopped_at else None,
         }
 
-    def list(self) -> list[dict[str, Any]]:
+    def list(self, *, agent_id: str | None = None) -> list[dict[str, Any]]:
         with session_scope() as db:
-            rows = db.query(TunnelRecord).order_by(TunnelRecord.created_at.desc()).limit(100).all()
+            q = db.query(TunnelRecord)
+            if agent_id:
+                q = q.filter(TunnelRecord.agent_id == agent_id)
+            rows = q.order_by(TunnelRecord.created_at.desc()).limit(200).all()
             return [self._public(row) for row in rows]
+
+    def get(self, tunnel_id: str) -> dict[str, Any]:
+        with session_scope() as db:
+            row = db.get(TunnelRecord, tunnel_id)
+            if row is None:
+                raise NotFoundError("Tunnel not found", details={"tunnel_id": tunnel_id})
+            return self._public(row)
 
     def start(
         self,
@@ -118,6 +132,11 @@ class TunnelService:
         local_port: int,
         remote_host: str = "localhost",
         remote_port: int = 80,
+        owner_type: str = "OPERATOR",
+        agent_id: str | None = None,
+        lease_id: str | None = None,
+        auto_stop: bool = True,
+        actor_name: str = "operator",
     ) -> dict[str, Any]:
         if not 1 <= int(local_port) <= 65535:
             raise ValidationError("local_port must be between 1 and 65535")
@@ -160,6 +179,10 @@ class TunnelService:
                 remote_host=remote_host,
                 remote_port=int(remote_port),
                 status="ACTIVE",
+                owner_type=owner_type,
+                agent_id=agent_id,
+                lease_id=lease_id,
+                auto_stop=auto_stop,
             )
             db.add(row)
             db.flush()
@@ -169,10 +192,13 @@ class TunnelService:
             level="INFO",
             action="tunnel.started",
             message=f"Tunnel 127.0.0.1:{local_port} -> {remote_host}:{remote_port}",
-            actor_type="OPERATOR",
-            actor_name="operator",
+            actor_type="AGENT" if owner_type == "AGENT" else "OPERATOR",
+            actor_id=agent_id,
+            actor_name=actor_name,
+            agent_id=agent_id,
+            lease_id=lease_id,
             connection_id=connection_id,
-            payload={"tunnel_id": tunnel_id},
+            payload={"tunnel_id": tunnel_id, "auto_stop": auto_stop},
         )
         self.broker.publish(EVENT["CONNECTION"], {"action": "tunnel.started", "tunnel": data})
         return data
@@ -198,8 +224,11 @@ class TunnelService:
             level="INFO",
             action="tunnel.stopped",
             message=f"Tunnel on port {data['local_port']} stopped",
-            actor_type="OPERATOR",
-            actor_name="operator",
+            actor_type="AGENT" if data.get("owner_type") == "AGENT" else "OPERATOR",
+            actor_id=data.get("agent_id"),
+            actor_name="agent" if data.get("owner_type") == "AGENT" else "operator",
+            agent_id=data.get("agent_id"),
+            lease_id=data.get("lease_id"),
             connection_id=data["connection_id"],
             payload={"tunnel_id": tunnel_id},
         )
@@ -217,6 +246,57 @@ class TunnelService:
                 self.stop(tunnel_id)
             except Exception:
                 pass
+
+    def stop_for_lease(self, lease_id: str) -> int:
+        with session_scope() as db:
+            rows = (
+                db.query(TunnelRecord)
+                .filter(TunnelRecord.lease_id == lease_id, TunnelRecord.status == "ACTIVE")
+                .all()
+            )
+            ids = [row.id for row in rows]
+        stopped = 0
+        for tunnel_id in ids:
+            try:
+                self.stop(tunnel_id)
+                stopped += 1
+            except Exception:
+                pass
+        return stopped
+
+    def stop_for_agent(self, agent_id: str) -> int:
+        with session_scope() as db:
+            rows = (
+                db.query(TunnelRecord)
+                .filter(TunnelRecord.agent_id == agent_id, TunnelRecord.status == "ACTIVE")
+                .all()
+            )
+            ids = [row.id for row in rows]
+        stopped = 0
+        for tunnel_id in ids:
+            try:
+                self.stop(tunnel_id)
+                stopped += 1
+            except Exception:
+                pass
+        return stopped
+
+    def active_count(self, *, agent_id: str | None = None) -> int:
+        with session_scope() as db:
+            q = db.query(TunnelRecord).filter(TunnelRecord.status == "ACTIVE")
+            if agent_id:
+                q = q.filter(TunnelRecord.agent_id == agent_id)
+            return q.count()
+
+    def reconcile_startup(self) -> int:
+        """Mark tunnels from a previous process as stopped; listeners do not survive."""
+        now = datetime.now(UTC)
+        with session_scope() as db:
+            rows = db.query(TunnelRecord).filter(TunnelRecord.status == "ACTIVE").all()
+            for row in rows:
+                row.status = "STOPPED"
+                row.stopped_at = now
+            return len(rows)
 
     def shutdown(self) -> None:
         with self._lock:

@@ -85,6 +85,7 @@ class ProfileService:
             "notes": profile.notes,
             "color": profile.color,
             "tags": profile.tags or [],
+            "server_class": profile.server_class or "unclassified",
             "sort_order": profile.sort_order,
             "created_at": profile.created_at.isoformat(),
             "updated_at": profile.updated_at.isoformat(),
@@ -132,6 +133,8 @@ class ProfileService:
             notes=(data.get("notes") or None),
             color=(data.get("color") or "teal")[:24],
             tags=[str(tag) for tag in (data.get("tags") or [])],
+            server_class=(str(data.get("server_class") or "unclassified").strip()[:32])
+            or "unclassified",
             sort_order=int(data.get("sort_order", 0)),
         )
         if auth_method == "ppk" and not profile.ppk_file_path:
@@ -179,6 +182,7 @@ class ProfileService:
                 "notes",
                 "color",
                 "tags",
+                "server_class",
                 "sort_order",
             }
             for key, value in data.items():
@@ -191,6 +195,8 @@ class ProfileService:
                         value = _validate_port(value)
                     elif key == "auth_method":
                         value = _validate_auth(value)
+                    elif key == "server_class":
+                        value = (str(value or "unclassified").strip()[:32]) or "unclassified"
                     elif (
                         key
                         in {
@@ -298,6 +304,7 @@ class ProfileService:
                 notes=profile.notes,
                 color=profile.color,
                 tags=list(profile.tags or []),
+                server_class=profile.server_class or "unclassified",
                 sort_order=(db.query(func.max(ServerProfile.sort_order)).scalar() or 0) + 1,
             )
             db.add(copy)

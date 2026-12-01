@@ -3,6 +3,7 @@
 Local-first SSH control plane for AI agents, with an operator console, universal MCP gateway, exclusive server leases, workflows, audit, and an Electron-ready architecture.
 
 - Plan: [PLAN.md](PLAN.md)
+- Expansion ideas: [IDEAS.md](IDEAS.md)
 - Quick start: [docs/QUICKSTART.md](docs/QUICKSTART.md)
 - Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - API reference: [docs/API.md](docs/API.md)
@@ -16,8 +17,14 @@ Local-first SSH control plane for AI agents, with an operator console, universal
 
 - Store SSH server profiles and connect over PPK, OpenSSH key, or password.
 - Publish a server to the agent board. Agents can see it, but only you can expose it.
-- Agents claim an exclusive, time-boxed lease. One agent per server, enforced in the database.
+- Agents claim an exclusive, time-boxed lease. One writer per server, enforced in the database.
+- Shared read-only observers, wait queues, reservations, preemption, atomic bundles, quotas, per-class TTLs, heartbeat grace, and dead-agent reclaim.
+- Lease-level capabilities, intent annotations, break-glass justification, safe hours, server pools, and utilization/contention analytics.
 - Agents use the same MCP tools over Streamable HTTP or a stdio bridge.
+- Role profiles, capability discovery, typed tool contracts, resources, and prompts.
+- Dry runs, command risk analysis, approval gates, idempotent retries, and per-key budgets.
+- Read-only file inspection, directory sync, allowlisted service control, and lease-scoped tunnels.
+- Workspace context for stateless clients and operator-approved peer gateway federation.
 - Operate a live terminal, upload files, open tunnels, inspect host statistics, and run visual workflows.
 - Every action is auditable and streamed to the console in real time.
 

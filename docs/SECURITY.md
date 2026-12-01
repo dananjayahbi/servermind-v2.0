@@ -46,6 +46,9 @@ Out of scope by default:
 - Revocation is immediate and also revokes the agent's active leases.
 - Optional expiry.
 - Per-key rate limiting (default 600 requests/minute).
+- Per-key concurrency and output-byte budgets.
+- Role profiles bundle scopes; custom keys use an explicit scope set.
+- Tool allowlists can further narrow what a key may call.
 - Scopes are stored and enforced by tool availability.
 
 ### Authorization
@@ -55,7 +58,19 @@ Out of scope by default:
 - Every command, upload, stats call, and terminal input requires a valid active lease.
 - Lease ownership is checked against the authenticated agent id.
 - Lease expiry is enforced on every operation and by a five-second sweeper.
-- The database enforces one active lease per published server with a partial unique index.
+- The database enforces one active exclusive lease per published server with a partial unique index; shared read-only observers can coexist with the writer.
+- Command and path argument policies are enforced before every mutating operation.
+- Lease capabilities narrow a lease to commands, files, deploy, terminal, and observation; every tool checks the capability it needs.
+- Safe hours and blackout windows block exclusive claims and mutating actions unless a justified break-glass lease is used.
+- Break-glass leases require at least 20 characters of justification, are capped by `lease_break_glass_max_ttl_sec`, and are audited.
+- Quotas apply per agent, role, and team; zero or blank means unlimited.
+- A dead agent's leases are reclaimed after `lease_dead_agent_sec`, and preempted leases leave a checkpoint plus a resume queue entry.
+- Queue entries, reservations, and pools are operator-visible and audited.
+- Risky commands require an operator approval unless the key is explicitly allowed to auto-approve.
+- Approvals are single-use, expire, and are bound to the exact command or arguments.
+- Agent-scoped tunnels are bound to a lease and closed when it ends.
+- Service control is denied unless the unit matches the operator's allowlist.
+- Mutating tools accept idempotency keys so retries cannot repeat an action.
 
 ### Secrets at rest
 

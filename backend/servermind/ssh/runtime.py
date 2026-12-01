@@ -19,6 +19,7 @@ from uuid import uuid4
 import paramiko
 
 from servermind.core.errors import ServerUnavailableError
+from servermind.ssh import file_ops
 from servermind.ssh.connection import establish_connection
 from servermind.ssh.exec_channel import run_exec_command, run_exec_script
 from servermind.ssh.keepalive import KeepAliveEngine
@@ -273,6 +274,131 @@ class SSHConnection:
                 elapsed_seconds=time.monotonic() - start,
                 error=str(exc),
             )
+
+    # ------------------------------------------------------------------
+    # SFTP inspection and sync
+    # ------------------------------------------------------------------
+    def sftp_list(self, path: str, *, limit: int = 200) -> dict[str, Any]:
+        client = self._require_connected()
+        with self._exec_lock:
+            sftp = client.open_sftp()
+            try:
+                resolved = resolve_remote_home(sftp, path or ".")
+                return file_ops.list_directory(sftp, resolved, limit=limit)
+            finally:
+                sftp.close()
+
+    def sftp_stat(self, path: str) -> dict[str, Any]:
+        client = self._require_connected()
+        with self._exec_lock:
+            sftp = client.open_sftp()
+            try:
+                resolved = resolve_remote_home(sftp, path)
+                return file_ops.stat_path(sftp, resolved)
+            finally:
+                sftp.close()
+
+    def sftp_read(self, path: str, *, max_bytes: int = 262_144) -> dict[str, Any]:
+        client = self._require_connected()
+        with self._exec_lock:
+            sftp = client.open_sftp()
+            try:
+                resolved = resolve_remote_home(sftp, path)
+                return file_ops.read_file(sftp, resolved, max_bytes=max_bytes)
+            finally:
+                sftp.close()
+
+    def sftp_search(
+        self,
+        root: str,
+        *,
+        pattern: str = "*",
+        content_pattern: str | None = None,
+        max_results: int = 100,
+        max_depth: int = 8,
+    ) -> dict[str, Any]:
+        client = self._require_connected()
+        with self._exec_lock:
+            sftp = client.open_sftp()
+            try:
+                resolved = resolve_remote_home(sftp, root or ".")
+                return file_ops.search_files(
+                    sftp,
+                    resolved,
+                    pattern=pattern,
+                    content_pattern=content_pattern,
+                    max_results=max_results,
+                    max_depth=max_depth,
+                )
+            finally:
+                sftp.close()
+
+    def sync_directory(
+        self,
+        local_dir: str,
+        remote_dir: str,
+        *,
+        excludes: list[str] | None = None,
+        use_checksum: bool = False,
+        delete_extra: bool = False,
+        dry_run: bool = False,
+        progress_callback: Callable[[int, int, str], None] | None = None,
+    ) -> dict[str, Any]:
+        client = self._require_connected()
+        root = file_ops.local_dir_for(local_dir)
+        patterns = excludes if excludes is not None else file_ops.default_excludes()
+        with self._exec_lock:
+            sftp = client.open_sftp()
+            try:
+                resolved = resolve_remote_home(sftp, remote_dir)
+                if not dry_run:
+                    file_ops._ensure_remote_dir(sftp, resolved)
+                planned = file_ops.plan_sync(
+                    sftp,
+                    local_dir=root,
+                    remote_dir=resolved,
+                    excludes=patterns,
+                    use_checksum=use_checksum,
+                )
+                deletions = (
+                    file_ops.collect_deletions(
+                        sftp,
+                        local_dir=root,
+                        remote_dir=resolved,
+                        excludes=patterns,
+                    )
+                    if delete_extra
+                    else []
+                )
+                if dry_run:
+                    return {
+                        "local_path": str(root),
+                        "remote_path": resolved,
+                        "planned": planned,
+                        "deletions": deletions,
+                        "upload_count": sum(1 for item in planned if item["action"] == "upload"),
+                        "skip_count": sum(1 for item in planned if item["action"] == "skip"),
+                        "delete_count": len(deletions),
+                        "dry_run": True,
+                    }
+                result = file_ops.execute_sync(
+                    connection=self,
+                    sftp=sftp,
+                    local_dir=root,
+                    remote_dir=resolved,
+                    planned=planned,
+                    deletions=deletions,
+                    progress_callback=progress_callback,
+                )
+                return {
+                    "local_path": str(root),
+                    "remote_path": resolved,
+                    "planned": planned,
+                    "dry_run": False,
+                    **result,
+                }
+            finally:
+                sftp.close()
 
     # ------------------------------------------------------------------
     # Shell

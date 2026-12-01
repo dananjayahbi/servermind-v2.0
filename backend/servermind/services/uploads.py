@@ -193,6 +193,7 @@ class UploadService:
         actor_name: str,
         agent_id: str | None = None,
         lease_id: str | None = None,
+        progress_callback: Any | None = None,
     ) -> dict[str, Any]:
         path = self._validate_local_file(local_path)
         if not remote_path.strip():
@@ -224,6 +225,11 @@ class UploadService:
                     "remote_path": remote_path,
                 },
             )
+            if progress_callback is not None:
+                try:
+                    progress_callback(sent, total)
+                except Exception:
+                    logger.debug("Upload progress callback failed", exc_info=True)
 
         connection = self.runtime.require(connection_id)
         if connection.state != "CONNECTED":
@@ -301,6 +307,7 @@ class UploadService:
         local_path: str,
         remote_path: str,
         upload_id: str = "",
+        progress_callback: Any | None = None,
     ) -> dict[str, Any]:
         path = Path(local_path).expanduser().resolve()
         if not self.settings.is_upload_path_allowed(path):
@@ -318,6 +325,7 @@ class UploadService:
             actor_name=agent.name,
             agent_id=agent.id,
             lease_id=lease_id,
+            progress_callback=progress_callback,
         )
 
     def upload_artifact_to_connection(

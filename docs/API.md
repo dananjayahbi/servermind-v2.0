@@ -55,11 +55,24 @@ Secrets are accepted on create/update but never returned.
 | Method | Path |
 |---|---|
 | GET/POST | `/agents` |
+| GET | `/agents/meta` (profiles, scopes, approval modes, tool catalog) |
+| PATCH | `/agents/{id}` (profile, approval mode, limits, allowlist, policies) |
 | POST | `/agents/{id}/rotate` |
 | POST | `/agents/{id}/revoke` |
 | DELETE | `/agents/{id}` |
 
 The create and rotate responses include `api_key` exactly once.
+
+## Approvals
+
+| Method | Path |
+|---|---|
+| GET | `/approvals?status=&agent_id=` |
+| GET | `/approvals/{id}` |
+| POST | `/approvals/{id}/approve` |
+| POST | `/approvals/{id}/reject` |
+
+Approvals are single-use and bound to the requesting agent and the exact action arguments.
 
 ## Leases and access
 
@@ -67,9 +80,23 @@ The create and rotate responses include `api_key` exactly once.
 |---|---|
 | GET | `/leases?status=&agent_id=` |
 | GET/DELETE | `/leases/{id}` |
+| POST | `/leases/{id}/preempt` |
+| POST | `/leases/{id}/handoff` |
+| GET | `/leases/counts` |
+| GET | `/leases/analytics?days=` |
+| GET | `/leases/queue?status=&agent_id=&published_server_id=` |
+| DELETE | `/leases/queue/{id}` |
+| GET | `/lease-reservations?status=&agent_id=` |
+| POST | `/lease-reservations` |
+| DELETE | `/lease-reservations/{id}` |
+| GET | `/server-pools` |
+| POST | `/server-pools` |
+| PUT/DELETE | `/server-pools/{id}` |
 | GET | `/access-requests?status=` |
 | POST | `/access-requests/{id}/approve` |
 | POST | `/access-requests/{id}/reject` |
+
+Leases are exclusive by default, with shared read-only observers, wait queues, reservations, atomic bundles, preemption, quotas, safe windows, and lease-level capabilities.
 
 ## Logs, settings, analytics
 
@@ -111,18 +138,32 @@ The create and rotate responses include `api_key` exactly once.
 
 | Method | Path |
 |---|---|
+| POST | `/agent/ops` (allowlisted dispatch used by the stdio bridge) |
 | GET | `/agent/me` |
+| GET | `/agent/capabilities` |
+| GET | `/agent/diagnostics` |
+| GET | `/agent/tools` |
+| GET | `/agent/errors` |
 | GET | `/agent/servers` |
 | GET/POST | `/agent/access-requests` |
 | GET/POST | `/agent/leases` |
 | GET/DELETE | `/agent/leases/{id}` |
 | POST | `/agent/leases/{id}/renew` |
+| POST | `/agent/leases/{id}/heartbeat` |
 | POST | `/agent/leases/{id}/exec` |
 | POST | `/agent/leases/{id}/script` |
 | POST | `/agent/leases/{id}/upload` |
 | GET | `/agent/leases/{id}/stats` |
 | POST | `/agent/leases/{id}/terminal` |
+| GET | `/agent/lease-queue` |
 | GET | `/agent/logs` |
+| GET | `/agent/tunnels` |
+| DELETE | `/agent/tunnels/{id}` |
+| GET | `/agent/approvals` |
+| GET | `/agent/approvals/{id}` |
+| GET | `/agent/context` |
+
+The `/agent/ops` endpoint accepts `{"method": "<operation>", "args": {...}}` and dispatches only an explicit allowlist of agent operations. It applies the same scopes, argument policies, approvals, idempotency, budgets, and output shaping as the MCP transport.
 
 ## MCP
 
@@ -145,9 +186,12 @@ The create and rotate responses include `api_key` exactly once.
   "error": {
     "code": "LEASE_NOT_OWNED",
     "message": "This lease belongs to another agent",
+    "retryable": false,
+    "category": "lease",
+    "remediation": "Only the owning agent can act on a lease. Claim your own server.",
     "details": {}
   }
 }
 ```
 
-Common statuses: 400, 401, 403, 404, 409, 422, 429, 502, 503, 504.
+Common statuses: 400, 401, 403, 404, 409, 422, 428, 429, 502, 503, 504.

@@ -14,7 +14,13 @@ from servermind.core.errors import (
     PublishedServerNotFoundError,
 )
 from servermind.core.events import EVENT, EventBroker
-from servermind.db.models import Lease, PublishedServer, ServerMetric, ServerProfile
+from servermind.db.models import (
+    Lease,
+    LeaseQueue,
+    PublishedServer,
+    ServerMetric,
+    ServerProfile,
+)
 from servermind.db.session import session_scope
 from servermind.services.audit import AuditService
 from servermind.services.profiles import ProfileService
@@ -64,20 +70,51 @@ class PublishedService:
     def to_public(self, row: PublishedServer, db=None) -> dict[str, Any]:
         profile = row.profile
         active_lease = None
+        shared_leases: list[dict[str, Any]] = []
+        queue_length = 0
         if db is not None:
-            lease = (
+            active_rows = (
                 db.query(Lease)
                 .filter(Lease.published_server_id == row.id, Lease.status == "ACTIVE")
-                .first()
+                .all()
             )
-            if lease is not None:
+            exclusive = next(
+                (lease for lease in active_rows if (lease.mode or "EXCLUSIVE") == "EXCLUSIVE"),
+                None,
+            )
+            for lease in active_rows:
+                if (lease.mode or "EXCLUSIVE") == "SHARED_READ":
+                    shared_leases.append(
+                        {
+                            "id": lease.id,
+                            "agent_id": lease.agent_id,
+                            "agent_name": lease.agent.name if lease.agent else None,
+                            "expires_at": _iso(lease.expires_at),
+                        }
+                    )
+            chosen = exclusive or (active_rows[0] if active_rows else None)
+            if chosen is not None:
                 active_lease = {
-                    "id": lease.id,
-                    "agent_id": lease.agent_id,
-                    "agent_name": lease.agent.name if lease.agent else None,
-                    "expires_at": _iso(lease.expires_at),
-                    "ttl_seconds": lease.ttl_seconds,
+                    "id": chosen.id,
+                    "agent_id": chosen.agent_id,
+                    "agent_name": chosen.agent.name if chosen.agent else None,
+                    "expires_at": _iso(chosen.expires_at),
+                    "ttl_seconds": chosen.ttl_seconds,
+                    "mode": chosen.mode or "EXCLUSIVE",
+                    "priority": chosen.priority,
+                    "capabilities": list(chosen.capabilities or []),
+                    "intent": dict(chosen.intent or {}),
+                    "is_break_glass": bool(chosen.is_break_glass),
+                    "preemptible": bool(chosen.preemptible),
                 }
+            queue_length = (
+                db.query(LeaseQueue)
+                .filter(
+                    LeaseQueue.published_server_id == row.id,
+                    LeaseQueue.status == "WAITING",
+                )
+                .count()
+            )
         metric = self._latest_metric(db, row.id) if db is not None else None
         return {
             "id": row.id,
@@ -97,8 +134,12 @@ class PublishedService:
                 "port": profile.port if profile else None,
                 "username": profile.username if profile else None,
                 "color": profile.color if profile else "teal",
+                "server_class": getattr(profile, "server_class", None) if profile else None,
+                "tags": list(profile.tags or []) if profile else [],
             },
             "active_lease": active_lease,
+            "shared_leases": shared_leases,
+            "queue_length": int(queue_length),
             "metrics": (
                 {
                     "cpu_percent": metric.cpu_percent,

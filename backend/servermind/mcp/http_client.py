@@ -1,4 +1,9 @@
-"""HTTP client used by the stdio MCP bridge."""
+"""HTTP client used by the stdio MCP bridge.
+
+Every call is forwarded to the backend's generic agent operation endpoint so the
+stdio bridge and the Streamable HTTP transport share exactly the same policy,
+approval, idempotency, and response shaping.
+"""
 
 from __future__ import annotations
 
@@ -57,91 +62,169 @@ class HttpAgentOperations:
             return {}
         return response.json()
 
-    # ------------------------------------------------------------------
-    # Discovery
-    # ------------------------------------------------------------------
-    async def list_servers(self) -> dict[str, Any]:
-        return await self._request("GET", "/agent/servers")
-
-    async def request_access(
-        self, *, profile_id: str, reason: str, requested_ttl_seconds: int = 900
-    ) -> dict[str, Any]:
+    async def _call(self, method: str, **kwargs: Any) -> dict[str, Any]:
+        # Callables such as progress bridges cannot cross the HTTP boundary.
+        kwargs.pop("progress", None)
         return await self._request(
-            "POST",
-            "/agent/access-requests",
-            json={
-                "profile_id": profile_id,
-                "reason": reason,
-                "requested_ttl_seconds": requested_ttl_seconds,
-            },
+            "POST", "/agent/ops", json={"method": method, "args": kwargs}
         )
 
-    async def list_access_requests(self) -> dict[str, Any]:
-        return await self._request("GET", "/agent/access-requests")
+    # Discovery ---------------------------------------------------------
+    async def get_capabilities(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("get_capabilities", **kwargs)
 
-    # ------------------------------------------------------------------
-    # Leases
-    # ------------------------------------------------------------------
-    async def claim_server(self, *, server: str, ttl_seconds: int | None = None) -> dict[str, Any]:
-        return await self._request(
-            "POST", "/agent/leases", json={"server": server, "ttl_seconds": ttl_seconds}
-        )
+    async def check_access(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("check_access", **kwargs)
 
-    async def renew_lease(self, *, lease_id: str, ttl_seconds: int | None = None) -> dict[str, Any]:
-        return await self._request(
-            "POST", f"/agent/leases/{lease_id}/renew", json={"ttl_seconds": ttl_seconds}
-        )
+    async def get_tool_catalog(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("get_tool_catalog", **kwargs)
 
-    async def release_lease(self, *, lease_id: str) -> dict[str, Any]:
-        return await self._request("DELETE", f"/agent/leases/{lease_id}")
+    async def list_error_codes(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("list_error_codes", **kwargs)
 
-    async def get_lease_status(self, *, lease_id: str) -> dict[str, Any]:
-        return await self._request("GET", f"/agent/leases/{lease_id}")
+    async def get_agent_diagnostics(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("get_agent_diagnostics", **kwargs)
 
-    async def list_my_leases(self) -> dict[str, Any]:
-        return await self._request("GET", "/agent/leases")
+    async def list_servers(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("list_servers", **kwargs)
 
-    # ------------------------------------------------------------------
-    # Commands
-    # ------------------------------------------------------------------
-    async def execute_command(
-        self, *, lease_id: str, command: str, timeout_sec: int | None = None
-    ) -> dict[str, Any]:
-        return await self._request(
-            "POST",
-            f"/agent/leases/{lease_id}/exec",
-            json={"command": command, "timeout_sec": timeout_sec},
-        )
+    async def request_access(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("request_access", **kwargs)
 
-    async def execute_script(
-        self, *, lease_id: str, script: str, timeout_sec: int | None = None
-    ) -> dict[str, Any]:
-        return await self._request(
-            "POST",
-            f"/agent/leases/{lease_id}/script",
-            json={"script": script, "timeout_sec": timeout_sec},
-        )
+    async def list_access_requests(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("list_access_requests", **kwargs)
 
-    async def upload_file(
-        self, *, lease_id: str, local_path: str, remote_path: str
-    ) -> dict[str, Any]:
-        return await self._request(
-            "POST",
-            f"/agent/leases/{lease_id}/upload",
-            json={"local_path": local_path, "remote_path": remote_path},
-        )
+    # Leases ------------------------------------------------------------
+    async def claim_server(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("claim_server", **kwargs)
 
-    async def get_server_stats(self, *, lease_id: str) -> dict[str, Any]:
-        return await self._request("GET", f"/agent/leases/{lease_id}/stats")
+    async def renew_lease(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("renew_lease", **kwargs)
 
-    async def send_terminal_input(
-        self, *, lease_id: str, input: str, timeout_sec: int = 60
-    ) -> dict[str, Any]:
-        return await self._request(
-            "POST",
-            f"/agent/leases/{lease_id}/terminal",
-            json={"input": input, "timeout_sec": timeout_sec},
-        )
+    async def release_lease(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("release_lease", **kwargs)
 
-    async def read_logs(self, *, limit: int = 50) -> dict[str, Any]:
-        return await self._request("GET", "/agent/logs", params={"limit": limit})
+    async def get_lease_status(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("get_lease_status", **kwargs)
+
+    async def list_my_leases(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("list_my_leases", **kwargs)
+
+    async def heartbeat_lease(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("heartbeat_lease", **kwargs)
+
+    async def join_lease_queue(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("join_lease_queue", **kwargs)
+
+    async def list_lease_queue(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("list_lease_queue", **kwargs)
+
+    async def cancel_queue_entry(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("cancel_queue_entry", **kwargs)
+
+    async def claim_lease_bundle(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("claim_lease_bundle", **kwargs)
+
+    async def release_lease_bundle(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("release_lease_bundle", **kwargs)
+
+    async def reserve_server(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("reserve_server", **kwargs)
+
+    async def list_reservations(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("list_reservations", **kwargs)
+
+    async def cancel_reservation(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("cancel_reservation", **kwargs)
+
+    async def request_lease_handoff(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("request_lease_handoff", **kwargs)
+
+    async def complete_lease_handoff(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("complete_lease_handoff", **kwargs)
+
+    async def get_lease_analytics(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("get_lease_analytics", **kwargs)
+
+    async def list_server_pools(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("list_server_pools", **kwargs)
+
+    # Commands ----------------------------------------------------------
+    async def execute_command(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("execute_command", **kwargs)
+
+    async def execute_script(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("execute_script", **kwargs)
+
+    async def explain_command(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("explain_command", **kwargs)
+
+    async def batch_execute(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("batch_execute", **kwargs)
+
+    # Files -------------------------------------------------------------
+    async def file_list(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("file_list", **kwargs)
+
+    async def file_stat(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("file_stat", **kwargs)
+
+    async def file_read(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("file_read", **kwargs)
+
+    async def file_search(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("file_search", **kwargs)
+
+    async def upload_file(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("upload_file", **kwargs)
+
+    async def sync_directory(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("sync_directory", **kwargs)
+
+    # Tunnels -----------------------------------------------------------
+    async def start_tunnel(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("start_tunnel", **kwargs)
+
+    async def list_tunnels(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("list_tunnels", **kwargs)
+
+    async def stop_tunnel(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("stop_tunnel", **kwargs)
+
+    # Services ----------------------------------------------------------
+    async def service_action(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("service_action", **kwargs)
+
+    # Terminal, stats, logs ---------------------------------------------
+    async def send_terminal_input(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("send_terminal_input", **kwargs)
+
+    async def get_server_stats(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("get_server_stats", **kwargs)
+
+    async def read_logs(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("read_logs", **kwargs)
+
+    # Approvals ---------------------------------------------------------
+    async def request_approval(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("request_approval", **kwargs)
+
+    async def check_approval(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("check_approval", **kwargs)
+
+    # Context -----------------------------------------------------------
+    async def set_workspace_context(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("set_workspace_context", **kwargs)
+
+    async def get_workspace_context(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("get_workspace_context", **kwargs)
+
+    async def clear_workspace_context(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("clear_workspace_context", **kwargs)
+
+    # Federation --------------------------------------------------------
+    async def list_gateways(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("list_gateways", **kwargs)
+
+    async def call_peer_tool(self, **kwargs: Any) -> dict[str, Any]:
+        return await self._call("call_peer_tool", **kwargs)

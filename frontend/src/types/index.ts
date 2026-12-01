@@ -13,7 +13,21 @@ export type PublishedStatus =
   | "RECONNECTING"
   | "FAULT";
 
-export type LeaseStatus = "ACTIVE" | "RELEASED" | "EXPIRED" | "REVOKED";
+export type LeaseStatus =
+  | "ACTIVE"
+  | "RELEASED"
+  | "EXPIRED"
+  | "REVOKED"
+  | "PREEMPTED";
+
+export type LeaseMode = "EXCLUSIVE" | "SHARED_READ";
+
+export type LeaseCapability =
+  | "commands"
+  | "files"
+  | "deploy"
+  | "terminal"
+  | "observe";
 
 export type WorkflowStatus =
   | "PENDING"
@@ -53,6 +67,7 @@ export interface ServerProfile {
   notes: string | null;
   color: string;
   tags: string[];
+  server_class: string;
   sort_order: number;
   created_at: string;
   updated_at: string;
@@ -76,6 +91,7 @@ export interface ProfileInput {
   notes?: string | null;
   color?: string;
   tags?: string[];
+  server_class?: string;
 }
 
 export interface PublishedServer {
@@ -96,6 +112,8 @@ export interface PublishedServer {
     port: number;
     username: string;
     color: string;
+    server_class: string | null;
+    tags: string[];
   };
   active_lease: {
     id: string;
@@ -103,7 +121,20 @@ export interface PublishedServer {
     agent_name: string | null;
     expires_at: string;
     ttl_seconds: number;
+    mode?: LeaseMode;
+    priority?: number;
+    capabilities?: string[];
+    intent?: Record<string, unknown>;
+    is_break_glass?: boolean;
+    preemptible?: boolean;
   } | null;
+  shared_leases: {
+    id: string;
+    agent_id: string;
+    agent_name: string | null;
+    expires_at: string;
+  }[];
+  queue_length: number;
   metrics: {
     cpu_percent: number;
     mem_percent: number;
@@ -138,6 +169,17 @@ export interface Agent {
   key_prefix: string;
   status: "ACTIVE" | "REVOKED";
   scopes: string[];
+  profile: AgentProfile;
+  approval_mode: "review" | "auto";
+  instructions: string;
+  rate_limit_per_minute: number | null;
+  max_concurrent_calls: number;
+  max_output_bytes: number | null;
+  tool_allowlist: string[];
+  argument_policies: Record<string, unknown>;
+  team: string;
+  max_active_leases: number | null;
+  max_queued_leases: number | null;
   last_seen_at: string | null;
   last_used_ip: string | null;
   expires_at: string | null;
@@ -152,25 +194,227 @@ export interface Agent {
   api_key?: string;
 }
 
+export type AgentProfile =
+  | "observer"
+  | "operator"
+  | "deployer"
+  | "incident_responder"
+  | "custom";
+
+export interface AgentProfileInfo {
+  label: string;
+  description: string;
+  scopes: string[];
+}
+
+export interface AgentMeta {
+  scopes: Record<string, string>;
+  profiles: Record<AgentProfile, AgentProfileInfo>;
+  approval_modes: string[];
+  lease_capabilities: Record<LeaseCapability, string>;
+  lease_modes: LeaseMode[];
+  catalog: {
+    catalog_version: string;
+    tools: {
+      name: string;
+      summary: string;
+      version: string;
+      scopes: string[];
+      category: string;
+      mutating: boolean;
+      supports_dry_run: boolean;
+      deprecated: boolean;
+    }[];
+  };
+}
+
+export interface Approval {
+  id: string;
+  agent_id: string;
+  action: string;
+  summary: string;
+  payload: Record<string, unknown>;
+  status: "PENDING" | "APPROVED" | "AUTO_APPROVED" | "REJECTED" | "EXPIRED" | "USED";
+  risk_level: "low" | "medium" | "high" | "critical";
+  risk_score: number;
+  expires_at: string;
+  created_at: string;
+  resolved_at: string | null;
+  resolved_by: string | null;
+  resolution_note: string | null;
+  used_at: string | null;
+}
+
 export interface Lease {
   id: string;
   status: LeaseStatus;
+  mode: LeaseMode;
+  priority: number;
+  preemptible: boolean;
+  capabilities: LeaseCapability[];
+  intent: {
+    task?: string;
+    ticket?: string;
+    expected_duration_sec?: number;
+    requester?: string;
+    tags?: string[];
+  };
+  bundle_id: string | null;
+  reservation_id: string | null;
+  pool_id: string | null;
+  is_break_glass: boolean;
+  justification: string | null;
+  preempted_by: string | null;
+  checkpoint: Record<string, unknown>;
   published_server_id: string;
   server_alias: string | null;
   server_status: string | null;
+  server_class: string | null;
   server_display_name: string | null;
   hostname: string | null;
   username: string | null;
   agent_id: string;
   agent_name: string | null;
   ttl_seconds: number;
+  grace_seconds: number;
   issued_at: string;
   expires_at: string;
+  deadline: string;
+  heartbeat_at: string;
   last_renewed_at: string;
   released_at: string | null;
   release_reason: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface QueueEntry {
+  id: string;
+  status: "WAITING" | "GRANTED" | "CANCELLED" | "EXPIRED";
+  agent_id: string;
+  agent_name: string | null;
+  published_server_id: string | null;
+  server_alias: string | null;
+  pool_id: string | null;
+  pool_name: string | null;
+  priority: number;
+  mode: LeaseMode;
+  requested_ttl_seconds: number | null;
+  requested_capabilities: string[];
+  intent: Record<string, unknown>;
+  preemptible: boolean;
+  is_break_glass: boolean;
+  justification: string | null;
+  created_at: string;
+  expires_at: string;
+  granted_at: string | null;
+  granted_lease_id: string | null;
+  meta: Record<string, unknown>;
+  position?: number;
+  estimated_wait_sec?: number | null;
+}
+
+export interface Reservation {
+  id: string;
+  status:
+    | "SCHEDULED"
+    | "ACTIVE"
+    | "WAITING"
+    | "COMPLETED"
+    | "CANCELLED"
+    | "EXPIRED";
+  published_server_id: string;
+  server_alias: string | null;
+  agent_id: string;
+  agent_name: string | null;
+  priority: number;
+  mode: LeaseMode;
+  capabilities: string[];
+  intent: Record<string, unknown>;
+  justification: string | null;
+  starts_at: string;
+  ends_at: string;
+  activated_at: string | null;
+  cancelled_at: string | null;
+  lease_id: string | null;
+  created_at: string;
+}
+
+export interface ServerPoolMember {
+  published_server_id: string;
+  alias: string;
+  status: string;
+  active: boolean;
+  server_class: string | null;
+  tags: string[];
+}
+
+export interface ServerPool {
+  id: string;
+  name: string;
+  description: string | null;
+  enabled: boolean;
+  max_slots: number | null;
+  member_ids: string[];
+  members: ServerPoolMember[];
+  active_slots: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LeaseAnalytics {
+  window_days: number;
+  generated_at: string;
+  summary: {
+    leases: number;
+    active_now: number;
+    waiting_now: number;
+    reservations: number;
+    avg_hold_sec: number;
+    avg_wait_sec: number;
+    longest_wait_sec: number;
+    preemptions: number;
+    break_glass_leases: number;
+    shared_read_leases: number;
+    utilization_percent: number;
+  };
+  status_counts: Record<string, number>;
+  heatmap: { day: number; hour: number; minutes: number; leases: number }[];
+  daily: { day: string; joined: number; granted: number; leases?: number }[];
+  utilization: {
+    published_server_id: string;
+    alias: string;
+    utilization_percent: number;
+    leased_minutes: number;
+  }[];
+  contention: {
+    published_server_id: string;
+    alias: string;
+    queue_joins: number;
+    active: boolean;
+  }[];
+  top_agents: { agent_id: string; agent_name: string; leases: number }[];
+}
+
+export interface SafeWindow {
+  name: string;
+  days: string[];
+  start: string;
+  end: string;
+  timezone: string;
+  servers: string[];
+  classes: string[];
+}
+
+export interface TtlClassRule {
+  min: number;
+  default: number;
+  max: number;
+}
+
+export interface QuotaRule {
+  active: number;
+  queued: number;
 }
 
 export interface AccessRequest {
@@ -226,6 +470,29 @@ export interface AppSettings {
   lease_default_ttl_sec: number;
   lease_min_ttl_sec: number;
   lease_max_ttl_sec: number;
+  lease_grace_sec: number;
+  lease_dead_agent_sec: number;
+  lease_queue_enabled: boolean;
+  lease_queue_default_priority: number;
+  lease_queue_wait_ttl_sec: number;
+  lease_queue_estimate_sec: number;
+  lease_fair_share_enabled: boolean;
+  lease_fair_share_window_sec: number;
+  lease_preemption_enabled: boolean;
+  lease_reservation_lead_sec: number;
+  lease_max_reservation_days: number;
+  lease_shared_read_max_ttl_sec: number;
+  lease_break_glass_max_ttl_sec: number;
+  lease_break_glass_requires_approval: boolean;
+  lease_break_glass_ignores_quota: boolean;
+  lease_ttl_classes: Record<string, TtlClassRule>;
+  lease_quota_default_active: number;
+  lease_quota_default_queued: number;
+  lease_quota_profiles: Record<string, QuotaRule>;
+  lease_quota_teams: Record<string, QuotaRule>;
+  lease_safe_windows: SafeWindow[];
+  lease_blackout_windows: SafeWindow[];
+  lease_analytics_window_days: number;
   agent_rate_limit_per_minute: number;
   metrics_retention_days: number;
   workflow_retention_days: number;
@@ -239,6 +506,17 @@ export interface AppSettings {
   keepalive_app_sec: number;
   max_parallel_workflows: number;
   max_parallel_workflows_per_workflow: number;
+  approval_risk_threshold: number;
+  approval_ttl_sec: number;
+  agent_concurrency_default: number;
+  agent_output_default_bytes: number;
+  agent_max_tunnels_per_agent: number;
+  agent_tunnel_allowed_ports: number[];
+  agent_command_deny_patterns: string[];
+  service_allowlist: string[];
+  service_use_sudo: boolean;
+  mcp_idempotency_ttl_sec: number;
+  file_read_max_bytes: number;
   app_version: string;
   data_dir: string;
   mcp_url: string;
@@ -363,8 +641,11 @@ export interface McpInfo {
   transport: string;
   stateless: boolean;
   stdio_command: string;
+  catalog_version: string;
   clients: McpClientSnippet[];
   tools: string[];
+  profiles: Record<string, { label: string; description: string; scopes: string[] }>;
+  scopes: Record<string, string>;
 }
 
 // ── Workflow types ────────────────────────────────────────────────────────────

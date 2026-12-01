@@ -16,13 +16,14 @@ import {
   RadioTower,
   Server,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   TerminalSquare,
   Waypoints,
 } from "lucide-react";
 import { useAppStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
-import { useAnalytics, useAccessRequests } from "@/lib/queries";
+import { useAnalytics, useAccessRequests, useApprovals } from "@/lib/queries";
 import { Badge } from "@/components/ui/badge";
 import { Tooltip } from "@/components/ui/controls";
 
@@ -35,6 +36,7 @@ const groups = [
       { href: "/sessions", label: "Sessions", icon: RadioTower },
       { href: "/leases", label: "Leases", icon: ShieldCheck },
       { href: "/access", label: "Access", icon: KeyRound, badge: "access" },
+      { href: "/approvals", label: "Approvals", icon: ShieldAlert, badge: "approvals" },
       { href: "/agents", label: "Agents", icon: Bot },
     ],
   },
@@ -50,7 +52,7 @@ const groups = [
   {
     label: "System",
     items: [
-      { href: "/mcp", label: "MCP setup", icon: Waypoints },
+      { href: "/connect", label: "MCP setup", icon: Waypoints },
       { href: "/settings", label: "Settings", icon: Settings },
     ],
   },
@@ -63,8 +65,10 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
   const setMobileNavOpen = useAppStore((state) => state.setMobileNavOpen);
   const analytics = useAnalytics();
   const access = useAccessRequests("PENDING");
+  const approvals = useApprovals("PENDING");
   const isCompact = collapsed && !mobile;
   const pending = access.data?.length ?? 0;
+  const pendingApprovals = approvals.data?.length ?? 0;
 
   return (
     <aside
@@ -133,6 +137,11 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
                     {!isCompact && item.badge === "access" && pending > 0 ? (
                       <span className="relative z-10 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-coral px-1 text-[9.5px] font-bold text-white">
                         {pending > 9 ? "9+" : pending}
+                      </span>
+                    ) : null}
+                    {!isCompact && item.badge === "approvals" && pendingApprovals > 0 ? (
+                      <span className="relative z-10 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-amber px-1 text-[9.5px] font-bold text-white">
+                        {pendingApprovals > 9 ? "9+" : pendingApprovals}
                       </span>
                     ) : null}
                     {!isCompact && item.href === "/sessions" && (analytics.data?.runtime.connections.CONNECTED ?? 0) > 0 ? (

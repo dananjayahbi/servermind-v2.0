@@ -26,7 +26,7 @@ _engine: Engine | None = None
 _session_factory: sessionmaker[Session] | None = None
 _lock = threading.Lock()
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 3
 
 
 def _pragma(connection: Any) -> None:
@@ -128,6 +128,96 @@ def _backup_db(paths: Paths) -> Path | None:
         return None
 
 
+def _add_missing_columns(engine: Engine) -> None:
+    """Apply additive column migrations that create_all cannot perform."""
+    additions: dict[str, list[tuple[str, str]]] = {
+        "agents": [
+            ("profile", "VARCHAR(32) NOT NULL DEFAULT 'operator'"),
+            ("instructions", "TEXT"),
+            ("approval_mode", "VARCHAR(24) NOT NULL DEFAULT 'review'"),
+            ("rate_limit_per_minute", "INTEGER"),
+            ("max_concurrent_calls", "INTEGER NOT NULL DEFAULT 4"),
+            ("max_output_bytes", "INTEGER"),
+            ("tool_allowlist", "JSON NOT NULL DEFAULT '[]'"),
+            ("argument_policies", "JSON NOT NULL DEFAULT '{}'"),
+            ("team", "VARCHAR(80)"),
+            ("max_active_leases", "INTEGER"),
+            ("max_queued_leases", "INTEGER"),
+        ],
+        "server_profiles": [
+            ("server_class", "VARCHAR(32) NOT NULL DEFAULT 'unclassified'"),
+        ],
+        "tunnels": [
+            ("owner_type", "VARCHAR(16) NOT NULL DEFAULT 'OPERATOR'"),
+            ("agent_id", "VARCHAR(36)"),
+            ("lease_id", "VARCHAR(36)"),
+            ("auto_stop", "BOOLEAN NOT NULL DEFAULT 1"),
+        ],
+        "leases": [
+            ("mode", "VARCHAR(24) NOT NULL DEFAULT 'EXCLUSIVE'"),
+            ("priority", "INTEGER NOT NULL DEFAULT 50"),
+            ("preemptible", "BOOLEAN NOT NULL DEFAULT 1"),
+            ("capabilities", "JSON NOT NULL DEFAULT '[]'"),
+            ("intent", "JSON NOT NULL DEFAULT '{}'"),
+            ("bundle_id", "VARCHAR(36)"),
+            ("reservation_id", "VARCHAR(36)"),
+            ("pool_id", "VARCHAR(36)"),
+            ("is_break_glass", "BOOLEAN NOT NULL DEFAULT 0"),
+            ("justification", "TEXT"),
+            ("preempted_by", "VARCHAR(36)"),
+            ("checkpoint", "JSON NOT NULL DEFAULT '{}'"),
+            ("heartbeat_at", "DATETIME"),
+            ("grace_seconds", "INTEGER NOT NULL DEFAULT 30"),
+        ],
+    }
+    with engine.begin() as conn:
+        for table, columns in additions.items():
+            existing = {
+                row[1] for row in conn.execute(text(f"PRAGMA table_info({table})")).fetchall()
+            }
+            if not existing:
+                continue
+            for name, ddl in columns:
+                if name not in existing:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
+        # Backfill lease heartbeat values for rows created before the column existed.
+        conn.execute(
+            text(
+                "UPDATE leases SET heartbeat_at = COALESCE(last_renewed_at, issued_at) "
+                "WHERE heartbeat_at IS NULL"
+            )
+        )
+        conn.execute(text("UPDATE leases SET capabilities = '[]' WHERE capabilities IS NULL"))
+        conn.execute(
+            text(
+                "UPDATE leases SET capabilities = "
+                "'[\"commands\",\"files\",\"deploy\",\"terminal\",\"observe\"]' "
+                "WHERE capabilities = '[]'"
+            )
+        )
+
+
+def _migrate_lease_indexes(engine: Engine) -> None:
+    """Allow shared read observers next to one exclusive writer."""
+    with engine.begin() as conn:
+        tables = {
+            row[0]
+            for row in conn.execute(
+                text("SELECT name FROM sqlite_master WHERE type = 'table'")
+            ).fetchall()
+        }
+        if "leases" not in tables:
+            return
+        conn.execute(text("DROP INDEX IF EXISTS uq_active_lease_per_published_server"))
+        conn.execute(
+            text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_active_exclusive_lease_per_server "
+                "ON leases (published_server_id) "
+                "WHERE status = 'ACTIVE' AND mode = 'EXCLUSIVE'"
+            )
+        )
+
+
 def init_database(paths: Paths, *, seed: bool = True) -> int:
     """Create tables, apply migrations, and optionally seed defaults."""
     paths.ensure()
@@ -138,8 +228,10 @@ def init_database(paths: Paths, *, seed: bool = True) -> int:
 
     Base.metadata.create_all(engine)
 
-    # Future migrations are applied here, in order, when SCHEMA_VERSION grows.
+    # Migrations are additive and idempotent, so they are safe to re-run.
     if current < SCHEMA_VERSION:
+        _add_missing_columns(engine)
+        _migrate_lease_indexes(engine)
         _set_user_version(engine, SCHEMA_VERSION)
 
     if seed:

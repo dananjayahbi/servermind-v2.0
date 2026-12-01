@@ -97,4 +97,11 @@ EVENT = {
     "UPLOAD": "upload.progress",
     "CONFIG": "config.changed",
     "AGENT": "agent.changed",
+    "APPROVAL": "approval.changed",
+    "CONTEXT": "context.changed",
+    "FEDERATION": "federation.changed",
+    "QUEUE": "lease.queue",
+    "RESERVATION": "lease.reservation",
+    "POOL": "server.pool",
+    "BUNDLE": "lease.bundle",
 }

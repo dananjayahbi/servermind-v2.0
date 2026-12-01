@@ -22,11 +22,18 @@ const invalidationMap: Record<string, string[][]> = {
   "connection.state": [["connections"], ["published"], ["analytics"], ["health"]],
   "published.changed": [["published"], ["connections"], ["analytics"], ["leases"]],
   "lease.changed": [["leases"], ["published"], ["analytics"], ["agents"]],
+  "lease.queue": [["leases"], ["published"], ["analytics"]],
+  "lease.reservation": [["leases"], ["published"], ["analytics"]],
+  "lease.bundle": [["leases"], ["published"], ["analytics"]],
+  "server.pool": [["leases"], ["published"], ["analytics"]],
   "access.changed": [["access"], ["analytics"]],
   "agent.changed": [["agents"], ["analytics"]],
   "command.changed": [["analytics"], ["logs"], ["logs-counts"]],
   "workflow.changed": [["workflows"], ["executions"], ["analytics"]],
   "config.changed": [["settings"], ["analytics"]],
+  "approval.changed": [["approvals"], ["agents"], ["analytics"]],
+  "context.changed": [["agents"]],
+  "federation.changed": [["agents"], ["analytics"]],
   "system.hello": [["health"], ["analytics"], ["connections"]],
 };
 

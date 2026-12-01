@@ -6,10 +6,13 @@ import { toast } from "sonner";
 import {
   Activity,
   AlertTriangle,
+  CalendarClock,
   Database,
   Gauge,
   KeyRound,
+  Layers3,
   LockKeyhole,
+  Plus,
   RefreshCw,
   RotateCcw,
   Save,
@@ -17,6 +20,7 @@ import {
   Settings2,
   ShieldCheck,
   Timer,
+  Trash2,
   Upload,
   Waypoints,
 } from "lucide-react";
@@ -25,14 +29,222 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyState, InlineError } from "@/components/ui/feedback";
-import { Field, Input, Textarea } from "@/components/ui/input";
+import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { Switch } from "@/components/ui/controls";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useSettings } from "@/lib/queries";
 import { apiPost, apiPut } from "@/lib/api";
 import { cn, errorMessage } from "@/lib/utils";
-import type { AppSettings } from "@/types";
+import type { AppSettings, QuotaRule, SafeWindow, TtlClassRule } from "@/types";
+
+const WEEKDAYS = [
+  { id: "mon", label: "M" },
+  { id: "tue", label: "T" },
+  { id: "wed", label: "W" },
+  { id: "thu", label: "T" },
+  { id: "fri", label: "F" },
+  { id: "sat", label: "S" },
+  { id: "sun", label: "S" },
+];
+
+const PROFILES = ["observer", "operator", "deployer", "incident_responder", "custom"];
+
+function WindowEditor({
+  windows,
+  onChange,
+  emptyHint,
+}: {
+  windows: SafeWindow[];
+  onChange: (windows: SafeWindow[]) => void;
+  emptyHint: string;
+}) {
+  function update(index: number, patch: Partial<SafeWindow>) {
+    onChange(windows.map((window, position) => (position === index ? { ...window, ...patch } : window)));
+  }
+  function toggleDay(index: number, day: string) {
+    const days = windows[index].days ?? [];
+    update(index, { days: days.includes(day) ? days.filter((item) => item !== day) : [...days, day] });
+  }
+  return (
+    <div className="space-y-2">
+      {windows.length === 0 ? (
+        <p className="rounded-xl border border-dashed border-line bg-surface-muted/40 p-3 text-[10.5px] leading-relaxed text-muted">
+          {emptyHint}
+        </p>
+      ) : null}
+      {windows.map((window, index) => (
+        <div key={index} className="rounded-xl border border-line bg-surface-muted/30 p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              value={window.name}
+              onChange={(event) => update(index, { name: event.target.value })}
+              placeholder="Window name"
+              className="w-40"
+            />
+            <div className="flex items-center gap-1">
+              {WEEKDAYS.map((day) => {
+                const selected = (window.days ?? []).includes(day.id);
+                return (
+                  <button
+                    key={day.id}
+                    onClick={() => toggleDay(index, day.id)}
+                    className={cn(
+                      "flex h-6 w-6 items-center justify-center rounded-md border text-[9px] font-bold uppercase transition-colors",
+                      selected ? "border-teal/30 bg-teal/10 text-teal" : "border-line bg-surface text-muted-soft",
+                    )}
+                  >
+                    {day.label}
+                  </button>
+                );
+              })}
+            </div>
+            <Input
+              type="time"
+              value={window.start}
+              onChange={(event) => update(index, { start: event.target.value })}
+              className="w-28"
+            />
+            <span className="text-[10px] text-muted">to</span>
+            <Input
+              type="time"
+              value={window.end}
+              onChange={(event) => update(index, { end: event.target.value })}
+              className="w-28"
+            />
+            <Input
+              value={window.timezone}
+              onChange={(event) => update(index, { timezone: event.target.value })}
+              placeholder="local"
+              className="w-24"
+            />
+            <button
+              onClick={() => onChange(windows.filter((_, position) => position !== index))}
+              className="ml-auto flex h-7 w-7 items-center justify-center rounded-lg text-muted-soft hover:bg-danger/10 hover:text-danger"
+            >
+              <Trash2 size={13} />
+            </button>
+          </div>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            <Input
+              value={(window.servers ?? []).join(", ")}
+              onChange={(event) =>
+                update(index, {
+                  servers: event.target.value.split(",").map((item) => item.trim()).filter(Boolean),
+                })
+              }
+              placeholder="Servers (alias globs, blank = all)"
+            />
+            <Input
+              value={(window.classes ?? []).join(", ")}
+              onChange={(event) =>
+                update(index, {
+                  classes: event.target.value.split(",").map((item) => item.trim()).filter(Boolean),
+                })
+              }
+              placeholder="Classes (prod, lab, blank = all)"
+            />
+          </div>
+        </div>
+      ))}
+      <Button
+        variant="secondary"
+        size="sm"
+        onClick={() =>
+          onChange([
+            ...windows,
+            {
+              name: `window-${windows.length + 1}`,
+              days: ["mon", "tue", "wed", "thu", "fri"],
+              start: "09:00",
+              end: "17:00",
+              timezone: "local",
+              servers: [],
+              classes: [],
+            },
+          ])
+        }
+      >
+        <Plus size={13} /> Add window
+      </Button>
+    </div>
+  );
+}
+
+function QuotaEditor({
+  quotas,
+  onChange,
+  placeholder,
+  suggestions,
+}: {
+  quotas: Record<string, QuotaRule>;
+  onChange: (quotas: Record<string, QuotaRule>) => void;
+  placeholder: string;
+  suggestions?: string[];
+}) {
+  const entries = Object.entries(quotas);
+  function rename(oldKey: string, newKey: string) {
+    if (!newKey || (newKey !== oldKey && newKey in quotas)) return;
+    const next: Record<string, QuotaRule> = {};
+    for (const [key, value] of entries) next[key === oldKey ? newKey : key] = value;
+    onChange(next);
+  }
+  function update(key: string, patch: Partial<QuotaRule>) {
+    onChange({ ...quotas, [key]: { ...quotas[key], ...patch } });
+  }
+  return (
+    <div className="space-y-2">
+      {entries.length === 0 ? <p className="text-[10px] text-muted-soft">No overrides. Zero means unlimited.</p> : null}
+      {entries.map(([key, value]) => (
+        <div key={key} className="flex items-center gap-2">
+          {suggestions ? (
+            <Select value={key} onChange={(event) => rename(key, event.target.value)} className="w-40">
+              {suggestions.map((item) => <option key={item} value={item}>{item}</option>)}
+            </Select>
+          ) : (
+            <Input value={key} onChange={(event) => rename(key, event.target.value)} placeholder={placeholder} className="w-40" />
+          )}
+          <Input
+            type="number"
+            min={0}
+            value={value.active}
+            onChange={(event) => update(key, { active: Number(event.target.value) || 0 })}
+            placeholder="active"
+            className="w-24"
+          />
+          <Input
+            type="number"
+            min={0}
+            value={value.queued}
+            onChange={(event) => update(key, { queued: Number(event.target.value) || 0 })}
+            placeholder="queued"
+            className="w-24"
+          />
+          <button
+            onClick={() => {
+              const next = { ...quotas };
+              delete next[key];
+              onChange(next);
+            }}
+            className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-soft hover:bg-danger/10 hover:text-danger"
+          >
+            <Trash2 size={13} />
+          </button>
+        </div>
+      ))}
+      <Button
+        variant="secondary"
+        size="sm"
+        onClick={() => {
+          const base = suggestions?.find((item) => !(item in quotas)) ?? `team-${entries.length + 1}`;
+          onChange({ ...quotas, [base]: { active: 0, queued: 0 } });
+        }}
+      >
+        <Plus size={13} /> Add override
+      </Button>
+    </div>
+  );
+}
 
 export default function SettingsPage() {
   const client = useQueryClient();
@@ -86,6 +298,21 @@ export default function SettingsPage() {
   }
 
   const roots = form.agent_upload_roots.join("\n");
+  const ttlClasses = Object.entries(form.lease_ttl_classes ?? {});
+
+  function updateTtlClass(name: string, patch: Partial<TtlClassRule>) {
+    setForm((current) =>
+      current
+        ? {
+            ...current,
+            lease_ttl_classes: {
+              ...current.lease_ttl_classes,
+              [name]: { ...current.lease_ttl_classes[name], ...patch },
+            },
+          }
+        : current,
+    );
+  }
 
   return (
     <div className="pb-10">
@@ -136,11 +363,23 @@ export default function SettingsPage() {
               <Field label="Max parallel workflows">
                 <Input type="number" value={form.max_parallel_workflows} onChange={(event) => set("max_parallel_workflows", Number(event.target.value))} />
               </Field>
+              <Field label="Approval risk threshold" hint="0–100">
+                <Input type="number" min={0} max={100} value={form.approval_risk_threshold} onChange={(event) => set("approval_risk_threshold", Number(event.target.value))} />
+              </Field>
+              <Field label="Agent concurrency" hint="default per key">
+                <Input type="number" min={1} max={64} value={form.agent_concurrency_default} onChange={(event) => set("agent_concurrency_default", Number(event.target.value))} />
+              </Field>
+              <Field label="Agent output budget" hint="bytes, default per key">
+                <Input type="number" value={form.agent_output_default_bytes} onChange={(event) => set("agent_output_default_bytes", Number(event.target.value))} />
+              </Field>
+              <Field label="Max file read" hint="bytes">
+                <Input type="number" value={form.file_read_max_bytes} onChange={(event) => set("file_read_max_bytes", Number(event.target.value))} />
+              </Field>
             </CardBody>
           </Card>
 
           <Card>
-            <CardHeader icon={<Gauge size={15} />} title="Lease policy" subtitle="Sliding TTL and enforcement window" />
+            <CardHeader icon={<Gauge size={15} />} title="Lease policy" subtitle="Sliding TTL, grace, and per-class limits" />
             <CardBody className="grid gap-4 pt-4 sm:grid-cols-2">
               <Field label="Default TTL (s)">
                 <Input type="number" value={form.lease_default_ttl_sec} onChange={(event) => set("lease_default_ttl_sec", Number(event.target.value))} />
@@ -151,11 +390,196 @@ export default function SettingsPage() {
               <Field label="Minimum TTL (s)">
                 <Input type="number" value={form.lease_min_ttl_sec} onChange={(event) => set("lease_min_ttl_sec", Number(event.target.value))} />
               </Field>
+              <Field label="Grace window (s)" hint="extra time after expiry">
+                <Input type="number" value={form.lease_grace_sec} onChange={(event) => set("lease_grace_sec", Number(event.target.value))} />
+              </Field>
+              <Field label="Dead agent after (s)" hint="0 disables reclaim">
+                <Input type="number" value={form.lease_dead_agent_sec} onChange={(event) => set("lease_dead_agent_sec", Number(event.target.value))} />
+              </Field>
+              <Field label="Shared read max TTL (s)">
+                <Input type="number" value={form.lease_shared_read_max_ttl_sec} onChange={(event) => set("lease_shared_read_max_ttl_sec", Number(event.target.value))} />
+              </Field>
+              <Field label="Break-glass max TTL (s)">
+                <Input type="number" value={form.lease_break_glass_max_ttl_sec} onChange={(event) => set("lease_break_glass_max_ttl_sec", Number(event.target.value))} />
+              </Field>
               <div className="flex flex-col justify-end">
                 <p className="rounded-xl border border-line bg-surface-muted p-2.5 text-[10px] leading-relaxed text-muted">
-                  Every authorized agent action slides the lease expiry forward to the full TTL. Expired leases are swept every 5 seconds.
+                  Every authorized action slides the lease forward. Expired and dead-agent leases are swept every 5 seconds.
                 </p>
               </div>
+              <div className="flex items-center justify-between rounded-xl border border-line bg-surface-muted/60 px-3.5 py-3 sm:col-span-2">
+                <div>
+                  <p className="text-[11.5px] font-semibold text-ink">Require approval for break-glass</p>
+                  <p className="text-[9.5px] text-muted">Justification is always mandatory; this adds an operator approval.</p>
+                </div>
+                <Switch checked={form.lease_break_glass_requires_approval} onCheckedChange={(value) => set("lease_break_glass_requires_approval", value)} />
+              </div>
+              <div className="flex items-center justify-between rounded-xl border border-line bg-surface-muted/60 px-3.5 py-3 sm:col-span-2">
+                <div>
+                  <p className="text-[11.5px] font-semibold text-ink">Break-glass bypasses quotas</p>
+                  <p className="text-[9.5px] text-muted">Emergency access is still audited and time-boxed.</p>
+                </div>
+                <Switch checked={form.lease_break_glass_ignores_quota} onCheckedChange={(value) => set("lease_break_glass_ignores_quota", value)} />
+              </div>
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader icon={<CalendarClock size={15} />} title="Scheduling" subtitle="Queues, fair share, preemption, and reservations" />
+            <CardBody className="grid gap-4 pt-4 sm:grid-cols-2">
+              <div className="flex items-center justify-between rounded-xl border border-line bg-surface-muted/60 px-3.5 py-3 sm:col-span-2">
+                <div>
+                  <p className="text-[11.5px] font-semibold text-ink">Enable wait queues</p>
+                  <p className="text-[9.5px] text-muted">Busy targets accept waiters when the agent asks.</p>
+                </div>
+                <Switch checked={form.lease_queue_enabled} onCheckedChange={(value) => set("lease_queue_enabled", value)} />
+              </div>
+              <Field label="Default priority" hint="0–100">
+                <Input type="number" min={0} max={100} value={form.lease_queue_default_priority} onChange={(event) => set("lease_queue_default_priority", Number(event.target.value))} />
+              </Field>
+              <Field label="Queue wait TTL (s)">
+                <Input type="number" value={form.lease_queue_wait_ttl_sec} onChange={(event) => set("lease_queue_wait_ttl_sec", Number(event.target.value))} />
+              </Field>
+              <Field label="Fallback estimate (s)" hint="when no history exists">
+                <Input type="number" value={form.lease_queue_estimate_sec} onChange={(event) => set("lease_queue_estimate_sec", Number(event.target.value))} />
+              </Field>
+              <Field label="Fair-share window (s)">
+                <Input type="number" value={form.lease_fair_share_window_sec} onChange={(event) => set("lease_fair_share_window_sec", Number(event.target.value))} />
+              </Field>
+              <Field label="Reservation lead (s)" hint="block new claims before a window">
+                <Input type="number" value={form.lease_reservation_lead_sec} onChange={(event) => set("lease_reservation_lead_sec", Number(event.target.value))} />
+              </Field>
+              <Field label="Max reservation (days)">
+                <Input type="number" value={form.lease_max_reservation_days} onChange={(event) => set("lease_max_reservation_days", Number(event.target.value))} />
+              </Field>
+              <Field label="Analytics window (days)">
+                <Input type="number" value={form.lease_analytics_window_days} onChange={(event) => set("lease_analytics_window_days", Number(event.target.value))} />
+              </Field>
+              <div className="flex items-center justify-between rounded-xl border border-line bg-surface-muted/60 px-3.5 py-3">
+                <div>
+                  <p className="text-[11.5px] font-semibold text-ink">Fair-share ordering</p>
+                  <p className="text-[9.5px] text-muted">Lower recent grant counts win ties.</p>
+                </div>
+                <Switch checked={form.lease_fair_share_enabled} onCheckedChange={(value) => set("lease_fair_share_enabled", value)} />
+              </div>
+              <div className="flex items-center justify-between rounded-xl border border-line bg-surface-muted/60 px-3.5 py-3">
+                <div>
+                  <p className="text-[11.5px] font-semibold text-ink">Allow preemption</p>
+                  <p className="text-[9.5px] text-muted">Higher priority claims can interrupt preemptible leases.</p>
+                </div>
+                <Switch checked={form.lease_preemption_enabled} onCheckedChange={(value) => set("lease_preemption_enabled", value)} />
+              </div>
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader icon={<Layers3 size={15} />} title="TTL classes" subtitle="Shorter in production, longer in the lab" />
+            <CardBody className="space-y-3 pt-4">
+              <p className="text-[10.5px] leading-relaxed text-muted">
+                Assign a class to each server profile. Classes without a rule use the global TTL policy above.
+              </p>
+              {ttlClasses.length === 0 ? <p className="text-[10px] text-muted-soft">No class rules yet.</p> : null}
+              {ttlClasses.map(([name, rule]) => (
+                <div key={name} className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface-muted/30 p-2.5">
+                  <span className="w-24 truncate font-mono text-[10.5px] font-semibold text-ink">{name}</span>
+                  <Input type="number" value={rule.min} onChange={(event) => updateTtlClass(name, { min: Number(event.target.value) })} className="w-24" />
+                  <Input type="number" value={rule.default} onChange={(event) => updateTtlClass(name, { default: Number(event.target.value) })} className="w-24" />
+                  <Input type="number" value={rule.max} onChange={(event) => updateTtlClass(name, { max: Number(event.target.value) })} className="w-24" />
+                  <span className="text-[9px] text-muted-soft">min · default · max (seconds)</span>
+                  <button
+                    onClick={() =>
+                      setForm((current) => {
+                        if (!current) return current;
+                        const next = { ...current.lease_ttl_classes };
+                        delete next[name];
+                        return { ...current, lease_ttl_classes: next };
+                      })
+                    }
+                    className="ml-auto flex h-7 w-7 items-center justify-center rounded-lg text-muted-soft hover:bg-danger/10 hover:text-danger"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              ))}
+              <div className="flex flex-wrap items-center gap-2">
+                <Input id="new-ttl-class" placeholder="class name" className="w-36" />
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    const input = document.getElementById("new-ttl-class") as HTMLInputElement | null;
+                    const name = input?.value.trim();
+                    if (!name) return;
+                    setForm((current) =>
+                      current
+                        ? {
+                            ...current,
+                            lease_ttl_classes: {
+                              ...current.lease_ttl_classes,
+                              [name]: { min: 60, default: 900, max: 3600 },
+                            },
+                          }
+                        : current,
+                    );
+                    if (input) input.value = "";
+                  }}
+                >
+                  <Plus size={13} /> Add class
+                </Button>
+              </div>
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader icon={<ShieldCheck size={15} />} title="Safe hours & blackouts" subtitle="Empty means the feature is disabled" />
+            <CardBody className="space-y-5 pt-4">
+              <div>
+                <p className="mb-2 text-[11.5px] font-semibold text-ink">Safe hours</p>
+                <p className="mb-2 text-[10px] leading-relaxed text-muted">
+                  When configured, exclusive claims and mutating actions must fall inside at least one window.
+                </p>
+                <WindowEditor
+                  windows={form.lease_safe_windows}
+                  onChange={(windows) => set("lease_safe_windows", windows)}
+                  emptyHint="Not configured. Agents may claim and deploy at any hour."
+                />
+              </div>
+              <div>
+                <p className="mb-2 text-[11.5px] font-semibold text-ink">Blackout windows</p>
+                <p className="mb-2 text-[10px] leading-relaxed text-muted">
+                  Matching windows block exclusive claims and mutating actions unless a justified break-glass lease is used.
+                </p>
+                <WindowEditor
+                  windows={form.lease_blackout_windows}
+                  onChange={(windows) => set("lease_blackout_windows", windows)}
+                  emptyHint="Not configured. No blackout windows are enforced."
+                />
+              </div>
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader icon={<Activity size={15} />} title="Lease quotas" subtitle="Per agent, role, and team · zero means unlimited" />
+            <CardBody className="space-y-4 pt-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Default max active" hint="0 = unlimited">
+                  <Input type="number" min={0} value={form.lease_quota_default_active} onChange={(event) => set("lease_quota_default_active", Number(event.target.value))} />
+                </Field>
+                <Field label="Default max queued" hint="0 = unlimited">
+                  <Input type="number" min={0} value={form.lease_quota_default_queued} onChange={(event) => set("lease_quota_default_queued", Number(event.target.value))} />
+                </Field>
+              </div>
+              <div>
+                <p className="mb-2 text-[11px] font-semibold text-ink-soft">Role overrides</p>
+                <QuotaEditor quotas={form.lease_quota_profiles} onChange={(quotas) => set("lease_quota_profiles", quotas)} placeholder="profile" suggestions={PROFILES} />
+              </div>
+              <div>
+                <p className="mb-2 text-[11px] font-semibold text-ink-soft">Team overrides</p>
+                <QuotaEditor quotas={form.lease_quota_teams} onChange={(quotas) => set("lease_quota_teams", quotas)} placeholder="team name" />
+              </div>
+              <p className="rounded-xl border border-line bg-surface-muted p-2.5 text-[10px] leading-relaxed text-muted">
+                Per-key limits are set on the Agents page. The lowest applicable limit wins.
+              </p>
             </CardBody>
           </Card>
 
@@ -195,6 +619,22 @@ export default function SettingsPage() {
                   className="font-mono text-[10.5px]"
                 />
               </Field>
+              <Field label="Allowed services" hint="systemd unit globs, one per line">
+                <Textarea
+                  value={form.service_allowlist.join("\n")}
+                  onChange={(event) => set("service_allowlist", event.target.value.split("\n").map((line) => line.trim()).filter(Boolean))}
+                  rows={3}
+                  className="font-mono text-[10.5px]"
+                  placeholder={"nginx\napi-*\npostgresql"}
+                />
+              </Field>
+              <div className="flex items-center justify-between rounded-xl border border-line bg-surface-muted/60 px-3.5 py-3">
+                <div>
+                  <p className="text-[11.5px] font-semibold text-ink">Use sudo for service changes</p>
+                  <p className="text-[9.5px] text-muted">Runs sudo -n for mutating service actions</p>
+                </div>
+                <Switch checked={form.service_use_sudo} onCheckedChange={(value) => set("service_use_sudo", value)} />
+              </div>
               <div className="flex items-center justify-between rounded-xl border border-line bg-surface-muted/60 px-3.5 py-3">
                 <div>
                   <p className="text-[11.5px] font-semibold text-ink">Auto-start published servers</p>

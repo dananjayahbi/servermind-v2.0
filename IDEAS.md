@@ -62,6 +62,8 @@ Everything in the Deployment & Release Engineering domain below is intended to s
 | AGT-23 | Result pagination and explicit truncation contracts | Large logs without breaking clients |
 | AGT-24 | Tool versioning with deprecation windows | Clients can upgrade without a flag day |
 
+**Shipped in the MCP platform batch:** AGT-01 through AGT-03 and AGT-05 through AGT-24. AGT-04 (async job submit/poll/cancel) remains open because long-running work is currently driven by leases and progress notifications.
+
 ---
 
 ## 3. Leasing & Scheduling
@@ -88,6 +90,8 @@ Everything in the Deployment & Release Engineering domain below is intended to s
 | LSE-16 | Lease capability scopes: commands, files, deploy, terminal | A lease no longer implies every power |
 | LSE-17 | Break-glass leases with mandatory justification | Emergency access that is still accountable |
 | LSE-18 | Lease analytics: utilization, wait time, contention heatmap | Decide when to publish more capacity |
+
+**Shipped:** LSE-01 through LSE-18. Safe hours and blackout windows stay disabled until the operator configures at least one window. Quotas default to unlimited. LSE-04 keeps one exclusive writer and allows many read-only observers.
 
 ---
 
@@ -496,7 +500,7 @@ Why: this turns a strong SSH control plane into a complete delivery plane, and i
 
 5. **SEC-01, SEC-02, SEC-06** accounts, roles, and a command policy engine.
 6. **OBS-01, OBS-05, OBS-11** traces, alerts, and correlation.
-7. **LSE-01, LSE-07, LSE-12** queues, quotas, and wait estimates.
+7. **LSE-01 through LSE-18** (shipped): queues, quotas, reservations, pools, capabilities, and lease analytics.
 8. **DAT-01, DAT-03** optional PostgreSQL and verified backups.
 
 Why: more autonomy without more accountability is a liability. This wave makes autonomy defensible.
