@@ -153,6 +153,78 @@ This is a personal local tool. If it is adapted for a team, add an authenticatio
 - SIEM export includes the audit sequence and entry hash, so downstream systems can verify the same chain.
 - Observability retention is bounded by `observability_trace_retention_days` and the hourly housekeeping sweep.
 
+## Scale and backpressure controls
+
+- Background jobs are durable and operator-enqueued; a job never bypasses the same lease, policy, and approval checks as its direct API counterpart.
+- Worker threads execute with the same audit and runtime boundaries; large output is spilled under the per-user data directory.
+- The load harness targets the loopback health endpoint only and is bounded by `load_test_max_concurrency`.
+- Admission counters and per-agent budget limits are observable; rejected work returns a rate/concurrency error instead of silently queuing forever.
+- The MCP gateway is stateless per request; horizontally scaling it still requires the same agent key validation on every instance.
+
+## Reliability and operations controls
+
+- The desktop supervisor restarts only its own sidecar binary; it does not launch arbitrary commands.
+- Startup reconciliation never deletes history: orphaned jobs are requeued or failed, interrupted runs are marked, and leases/tunnels are closed with audit entries.
+- Automatic workflow resume is off by default and still requires a checkpoint; runs without one are reported, not guessed at.
+- Circuit breakers key on hostnames, hold no credentials, and reset only through an operator route.
+- Runbooks diagnose; they never rotate credentials, trust host keys, or trigger deployments.
+- Restore drills write a staging copy only; activation stays an explicit operator action.
+- The error-budget alert channel emits once per crossing to avoid alert storms.
+- Chaos injections are local simulations (jobs, breakers, queues, and backup copies) and never touch a real server.
+
+## Collaboration controls
+
+- Share links are bearer tokens scoped to one object, expiring, optionally use-limited, and revocable. Only a hash and prefix are stored.
+- The public share resolve endpoint returns a summary only; it does not expose commands, credentials, or full logs.
+- Quorum approvals require distinct operator identities; duplicate votes are idempotent. Rejection resolves immediately.
+- Comments, handoffs, reviews, and postmortems are audited where they change governance state.
+- Presence is advisory and in-process; it must not be used as an authentication signal.
+- Team workspace grants do not bypass lease, scope, or environment policy.
+
+## AI assistance controls
+
+- AI assistance is local and deterministic; it does not call an external model or send operational data off-box.
+- Every suggestion/action stores an evidence trail and an `AIDecision` record for review.
+- Autonomy levels control whether a proposal is suggested, waits for approval, executes a mapped action, or self-heals; they never bypass leases, scopes, environment guards, or command risk gates.
+- Agent memory is scoped by agent and published server and uses the `context:write` scope.
+- Chat-ops is plan-first; execution requires a concrete lease id and still passes the per-tool policy.
+- Deploy-risk and change-impact output is advisory; the deployment pipeline still enforces freshness, approvals, health, and migration safety.
+
+## Console file editing
+
+- Remote file read/write/diff is operator-only, bound to an existing connected SSH session, and recorded in the audit log on every write.
+- The editor shows a unified diff before save; binary files are read-only.
+- The browser never writes directly to a server; the backend executes SFTP through the existing runtime.
+
+## Integration trust controls
+
+- Provider tokens are workflow secrets referenced by name; the API returns only the secret name and whether it is required.
+- Repository webhooks verify a provider-specific signature or token before parsing or dispatch.
+- Generic webhooks sign `timestamp + "." + raw body`; consumers must reject missing or stale timestamps.
+- S3 requests use SigV4. Terraform only reads state. Ansible runs with `--check` unless the operator explicitly disables it. Kubernetes and Proxmox adapters are read-only.
+- Kafka/NATS publishing requires an installed driver and explicit broker configuration; failure is reported with remediation, not silently ignored.
+- Integration tests and sends are recorded with status, response code, and latency for review.
+
+## Developer platform trust controls
+
+- Plugins run in-process and are operator-installed local code. Enable only modules you trust; entry-point discovery is opt-in.
+- Custom MCP tools can only request existing scopes and still pass the agent profile, tool allowlist, argument policy, and approval gates.
+- Custom workflow nodes receive a constrained context; they cannot bypass the SSH runtime or audit path.
+- Webhook signatures cover the timestamp and raw body to prevent replay and body substitution. Store consumer secrets as workflow secrets.
+- GitHub webhook secrets and App private keys are workflow secrets, never plain settings. Signature verification happens before parsing or dispatch.
+- The sandbox binds loopback only and uses an ephemeral host key generated in memory; it never connects to a real host.
+- SDK tokens are operator or agent credentials. Do not embed operator tokens in browser code or commit them to a repository.
+
+## Data trust controls
+
+- Credentials and workflow secrets are encrypted with a rotatable Fernet key ring. Rotation re-encrypts every encrypted column and keeps retired keys decryption-only until verification passes.
+- Workspace exports exclude key material by default. Including keys is an explicit operator decision and is audited.
+- Backups contain encrypted credentials. Treat backup files and export bundles as secrets, and keep them on owner-only storage.
+- Outbox deliveries are signed with HMAC-SHA256 over the raw body. Consumers must verify the signature before trusting the payload.
+- Restores require explicit confirmation; active restore creates a safety backup first. Unverified backups are refused.
+- The database schema version is checked before writes. A database newer than the application is refused rather than silently downgraded.
+- Analytics replicas are read-only reporting copies. They must not be used as a write target or as the source of an active workspace.
+
 ## Deployment trust controls
 
 - A release artifact contains code and static assets only. `.env`, credentials, and tenant data remain under `shared/` and are linked into the staged release.

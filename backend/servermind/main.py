@@ -112,6 +112,25 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         return response
 
 
+class ApiVersionMiddleware(BaseHTTPMiddleware):
+    """Advertise the stable API version and deprecation metadata."""
+
+    async def dispatch(self, request: Request, call_next):
+        from servermind.core.versioning import API_STATUS, API_VERSION, deprecation_for
+        from servermind.mcp.catalog import CATALOG_VERSION
+
+        response = await call_next(request)
+        if request.url.path.startswith("/api/"):
+            response.headers.setdefault("X-ServerMind-API-Version", API_VERSION)
+            response.headers.setdefault("X-ServerMind-API-Status", API_STATUS)
+            response.headers.setdefault("X-ServerMind-Catalog-Version", CATALOG_VERSION)
+        deprecation = deprecation_for(request.url.path)
+        if deprecation is not None:
+            for key, value in deprecation.headers().items():
+                response.headers.setdefault(key, value)
+        return response
+
+
 class ConsoleStaticFiles(StaticFiles):
     """Serve the static export, including link-prefetch RSC payloads.
 
@@ -298,6 +317,7 @@ def create_app(config: RuntimeConfig | None = None) -> FastAPI:
     app.add_middleware(HostValidationMiddleware)
     app.add_middleware(OriginGuardMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
+    app.add_middleware(ApiVersionMiddleware)
     app.add_middleware(TelemetryMiddleware)
     app.add_middleware(RSCPrefetchFallbackMiddleware)
     app.add_middleware(MCPAuthMiddleware)

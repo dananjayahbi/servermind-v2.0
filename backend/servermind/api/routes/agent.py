@@ -17,6 +17,9 @@ AGENT_OPS = {
     "get_tool_catalog",
     "list_error_codes",
     "get_agent_diagnostics",
+    "get_server_memory",
+    "set_server_memory",
+    "chat_ops",
     "list_servers",
     "request_access",
     "list_access_requests",
@@ -153,20 +156,22 @@ async def agent_operation(
     reachable. Authorization, policy, idempotency, and approvals are enforced by
     AgentOperations exactly as they are over Streamable HTTP.
     """
-    if payload.method not in AGENT_OPS:
-        from servermind.core.errors import ValidationError
+    from servermind.core.errors import ValidationError
+    from servermind.mcp.custom import CUSTOM_TOOL_SPECS
 
+    allowed = AGENT_OPS | set(CUSTOM_TOOL_SPECS)
+    if payload.method not in allowed:
         raise ValidationError(
             f"Unknown agent operation: {payload.method}",
-            details={"allowed": sorted(AGENT_OPS)},
+            details={"allowed": sorted(allowed)},
         )
     if any(key.startswith("_") or key == "self" for key in payload.args):
-        from servermind.core.errors import ValidationError
-
         raise ValidationError("Reserved argument name")
     ops = state.build_agent_operations(agent)
-    method = getattr(ops, payload.method)
     async with state.budget.slot(agent.id, state.concurrency_limit(agent)):
+        if payload.method in CUSTOM_TOOL_SPECS:
+            return await ops.call_custom_tool(payload.method, payload.args)
+        method = getattr(ops, payload.method)
         return await method(**payload.args)
 
 

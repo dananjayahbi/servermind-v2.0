@@ -268,6 +268,7 @@ export interface Approval {
   status: "PENDING" | "APPROVED" | "AUTO_APPROVED" | "REJECTED" | "EXPIRED" | "USED";
   risk_level: "low" | "medium" | "high" | "critical";
   risk_score: number;
+  required_approvals: number;
   expires_at: string;
   created_at: string;
   resolved_at: string | null;
@@ -987,6 +988,36 @@ export interface AppSettings {
   deployment_signature_algorithm: string;
   deployment_smoke_timeout_sec: number;
   deployment_allow_force_rollback: boolean;
+  backup_enabled: boolean;
+  backup_schedule_hours: number;
+  backup_retention_count: number;
+  backup_verify_after_create: boolean;
+  wal_archive_enabled: boolean;
+  wal_archive_interval_sec: number;
+  wal_base_interval_sec: number;
+  wal_archive_retention_count: number;
+  retention_enabled: boolean;
+  retention_default_days: number;
+  archive_retention_days: number;
+  outbox_enabled: boolean;
+  outbox_max_attempts: number;
+  outbox_retention_days: number;
+  analytics_replica_url: string;
+  analytics_replica_enabled: boolean;
+  key_rotation_reminder_days: number;
+  schema_compatibility_check: boolean;
+  data_require_confirm_restore: boolean;
+  plugins_enabled: boolean;
+  plugin_modules: string[];
+  plugin_allow_entry_points: boolean;
+  github_enabled: boolean;
+  github_app_id: string;
+  github_webhook_secret_secret: string;
+  github_private_key_secret: string;
+  github_workflow_map: Record<string, unknown>;
+  integrations_enabled: boolean;
+  integration_configs: Record<string, unknown>;
+  integration_delivery_timeout_sec: number;
   app_version: string;
   data_dir: string;
   mcp_url: string;
@@ -2086,4 +2117,737 @@ export interface DeploymentPreset {
   health_url: string;
   shared_paths: { source: string; target: string }[];
   migration_command?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Data platform (DAT-01..DAT-12)
+// ---------------------------------------------------------------------------
+
+export interface DataBackupVerification {
+  ok?: boolean;
+  integrity?: boolean;
+  checksum_match?: boolean;
+  size_match?: boolean;
+  quick_check?: string;
+  schema_version?: number;
+  tables?: number;
+  rows?: number;
+  replayable?: boolean;
+  error?: string;
+}
+
+export interface DataBackup {
+  id: string;
+  filename: string;
+  kind: string;
+  dialect: string;
+  size_bytes: number;
+  checksum: string;
+  schema_version: number;
+  status: string;
+  verified_at: string | null;
+  verification: DataBackupVerification;
+  note: string | null;
+  exists: boolean;
+  created_at: string | null;
+}
+
+export interface WalArchive {
+  id: string;
+  base_id: string | null;
+  sequence: number;
+  filename: string;
+  base_filename: string | null;
+  size_bytes: number;
+  checksum: string;
+  is_base: boolean;
+  checkpoint_at: string | null;
+  created_at: string | null;
+}
+
+export interface RetentionPolicy {
+  table_name: string;
+  enabled: boolean;
+  retention_days: number;
+  max_rows: number | null;
+  archive_before_delete: boolean;
+  rows: number;
+  oldest: string | null;
+  last_run_at: string | null;
+  last_deleted: number;
+  last_archived: number;
+}
+
+export interface RetentionRun {
+  id: string;
+  table_name: string;
+  mode: string;
+  deleted: number;
+  archived: number;
+  status: string;
+  started_at: string | null;
+  finished_at: string | null;
+  details: Record<string, unknown>;
+}
+
+export interface ArchiveBundle {
+  id: string;
+  table_name: string;
+  filename: string;
+  format: string;
+  row_count: number;
+  size_bytes: number;
+  checksum: string;
+  cutoff: string | null;
+  status: string;
+  restored_at: string | null;
+  note: string | null;
+  created_at: string | null;
+}
+
+export interface DomainEvent {
+  id: string;
+  event_type: string;
+  aggregate_type: string | null;
+  aggregate_id: string | null;
+  status: string;
+  attempts: number;
+  available_at: string | null;
+  delivered_at: string | null;
+  last_error: string | null;
+  correlation_id: string | null;
+  created_at: string | null;
+  payload?: Record<string, unknown>;
+  idempotency_key?: string | null;
+}
+
+export interface OutboxStats {
+  pending: number;
+  failed: number;
+  delivered: number;
+  dead: number;
+  total: number;
+  subscriptions: number;
+  oldest_pending_at: string | null;
+  top_types: { event_type: string; count: number }[];
+}
+
+export interface EventSubscription {
+  id: string;
+  name: string;
+  url: string;
+  event_types: string[];
+  has_secret: boolean;
+  enabled: boolean;
+  last_delivery_at: string | null;
+  last_status: string | null;
+  last_error: string | null;
+  created_at: string | null;
+}
+
+export interface EncryptionKey {
+  id: string;
+  status: string;
+  primary: boolean;
+  activated_at: string | null;
+  retired_at: string | null;
+}
+
+export interface KeyRotationJob {
+  id: string;
+  status: string;
+  from_fingerprint: string | null;
+  to_fingerprint: string | null;
+  fields_scanned: number;
+  values_reencrypted: number;
+  failures: number;
+  details: Record<string, unknown>;
+  actor: string;
+  started_at: string | null;
+  completed_at: string | null;
+  created_at: string | null;
+}
+
+export interface KeyStatus {
+  primary: string;
+  keys: EncryptionKey[];
+  key_count: number;
+  jobs: KeyRotationJob[];
+  verification: {
+    ok: boolean;
+    total: number;
+    decryptable: number;
+    undecryptable: number;
+    failures: { table: string; column: string; row_id: string | null }[];
+  };
+  keyring_path: string;
+}
+
+export interface Workspace {
+  id: string;
+  name: string;
+  slug: string;
+  path: string;
+  description: string | null;
+  is_default: boolean;
+  active: boolean;
+  exists: boolean;
+  size_bytes: number;
+  db_exists: boolean;
+  restart_required: boolean;
+  created_at: string;
+}
+
+export interface DataTransfer {
+  id: string;
+  kind: string;
+  workspace_id: string | null;
+  filename: string;
+  format: string;
+  size_bytes: number;
+  checksum: string;
+  status: string;
+  stats: Record<string, unknown>;
+  note: string | null;
+  exists: boolean;
+  created_at: string | null;
+}
+
+export interface ReplicaStatus {
+  configured: boolean;
+  enabled: boolean;
+  url: string | null;
+  reachable: boolean;
+  engine: string;
+  dialect?: string;
+  refreshed_at?: string;
+  size_bytes?: number;
+  leased_servers?: number | null;
+  error?: string;
+}
+
+export interface DataOverview {
+  database: {
+    configured: boolean;
+    dialect: string;
+    driver: string;
+    url: string;
+    sqlite: boolean;
+    schema_version: number;
+    pool?: { size: number; checked_out: number };
+  };
+  schema: {
+    compatible: boolean;
+    current: number;
+    supported: number;
+    reason: string | null;
+    dialect: string;
+    migrations_recorded: number;
+    migration_registry: number;
+  };
+  backups: {
+    total: number;
+    verified: number;
+    size_bytes: number;
+    latest: DataBackup | null;
+    schedule_hours: number;
+    enabled: boolean;
+  };
+  wal: { archives: number; enabled: boolean };
+  archives: number;
+  retention_runs: number;
+  rotations: number;
+  events: OutboxStats;
+  workspaces: { count: number; active: string | null; pending: string | null };
+  replica: ReplicaStatus;
+  profiles: number;
+  generated_at: string;
+}
+
+export interface SchemaMigration {
+  version: number;
+  name: string;
+  description: string;
+  rollback_notes: string;
+  checksum: string;
+  duration_ms: number;
+  applied_at: string | null;
+}
+
+export interface SchemaRegistryItem {
+  version: number;
+  name: string;
+  description: string;
+  rollback_notes: string;
+}
+
+export interface MigrationInfo {
+  schema_version: number;
+  compatibility: {
+    compatible: boolean;
+    current: number;
+    supported: number;
+    reason: string | null;
+    dialect: string;
+  };
+  applied: SchemaMigration[];
+  pending: SchemaRegistryItem[];
+  registry: SchemaRegistryItem[];
+}
+
+export interface DataTableStat {
+  table: string;
+  rows: number;
+}
+
+// ---------------------------------------------------------------------------
+// Developer platform (DEV-01..DEV-16)
+// ---------------------------------------------------------------------------
+
+export interface ApiVersionInfo {
+  app_version: string;
+  catalog_version: string;
+  api_version: string;
+  status: string;
+  supported_versions: string[];
+  minimum_sdk_version: string;
+  deprecations: {
+    path: string;
+    sunset: string;
+    replacement: string;
+    message: string;
+  }[];
+}
+
+export interface PluginInfo {
+  name: string;
+  version: string;
+  description: string;
+  source: string;
+  workflow_nodes: string[];
+  mcp_tools: string[];
+}
+
+export interface PluginNodeInfo {
+  type: string;
+  label: string;
+  description: string;
+  category: string;
+  version: string;
+  inputs: Record<string, unknown>;
+  outputs: Record<string, unknown>;
+  plugin: string | null;
+}
+
+export interface PluginToolInfo {
+  name: string;
+  summary: string;
+  scopes: string[];
+  category: string;
+  version: string;
+  mutating: boolean;
+  input_schema: Record<string, unknown>;
+  output_schema: Record<string, unknown>;
+  plugin: string | null;
+}
+
+export interface PluginStatus {
+  enabled: boolean;
+  entry_points: boolean;
+  modules: string[];
+  plugins: PluginInfo[];
+  errors: { source: string; error: string }[];
+  workflow_nodes: PluginNodeInfo[];
+  mcp_tools: PluginToolInfo[];
+  entry_point_group: string;
+  mcp_restart_required?: boolean;
+}
+
+export interface GitHubStatus {
+  enabled: boolean;
+  app_id: string;
+  webhook_secret_secret: string;
+  private_key_secret: string;
+  workflow_map: Record<string, unknown>;
+  signature_header: string;
+  events: string[];
+  configured: boolean;
+}
+
+export interface IntegrationInfo {
+  id: string;
+  name: string;
+  domain: string;
+  kind: string;
+  description: string;
+  capabilities: string[];
+  secret_required: boolean;
+  target_required: boolean;
+  target_hint?: string;
+  managed_by?: string;
+  enabled: boolean;
+  configured: boolean;
+  target: string;
+  secret_name: string;
+  options: Record<string, unknown>;
+  last_delivery: IntegrationDelivery | null;
+}
+
+export interface IntegrationDelivery {
+  id: string;
+  integration_id: string;
+  action: string;
+  status: string;
+  response_status: number | null;
+  duration_ms: number;
+  error: string | null;
+  detail: Record<string, unknown>;
+  created_at: string | null;
+}
+
+export interface AIDecision {
+  id: string;
+  kind: string;
+  actor_type: string;
+  actor_name: string | null;
+  autonomy_level: string;
+  input: Record<string, unknown>;
+  evidence: Record<string, unknown>[];
+  output: Record<string, unknown>;
+  policy: Record<string, unknown>;
+  status: string;
+  created_at: string | null;
+}
+
+export interface BackgroundJob {
+  id: string;
+  kind: string;
+  status: string;
+  priority: number;
+  attempts: number;
+  max_attempts: number;
+  worker: string | null;
+  result: Record<string, unknown>;
+  error: string | null;
+  created_at: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+}
+
+export interface ScaleOverview {
+  worker_id: string;
+  workers: number;
+  queue_backend: string;
+  jobs: Record<string, number>;
+  cache: Record<string, unknown>;
+  admission: Record<string, unknown>;
+  connections: Record<string, unknown>;
+  events: Record<string, unknown>;
+  fairness: Record<string, unknown>;
+  gateway: Record<string, unknown>;
+  partitions: Record<string, unknown>;
+}
+
+export interface ReliabilityCheck {
+  name: string;
+  ok: boolean;
+  detail: string;
+}
+
+export interface ReliabilityBreaker {
+  key: string;
+  state: string;
+  failures: number;
+  successes: number;
+  last_error?: string | null;
+  cooldown_sec: number;
+}
+
+export interface ReliabilitySample {
+  at: string;
+  status: string;
+  dependencies: ReliabilityCheck[];
+  active_leases: number;
+  interrupted_workflows: number;
+  breakers: ReliabilityBreaker[];
+  degradations: Array<Record<string, unknown>>;
+}
+
+export interface ReliabilityStatus {
+  status: string;
+  sample: ReliabilitySample;
+  history: ReliabilitySample[];
+  dependencies: { ok: boolean; checks: ReliabilityCheck[]; generated_at: string };
+  breakers: ReliabilityBreaker[];
+  degradations: Array<Record<string, unknown>>;
+  error_budgets: Record<string, unknown>;
+  supervisor: Record<string, unknown>;
+  last_restore_drill: Record<string, unknown> | null;
+  restore_drills: Record<string, unknown>;
+}
+
+export interface ReliabilityRunbook {
+  signature: string;
+  action: string;
+  route: string;
+  automated: string;
+}
+
+export interface EcosystemTemplate {
+  id: string;
+  kind: "workflow" | "deploy" | "runbook" | "example";
+  title: string;
+  summary: string;
+  tags: string[];
+  difficulty: string;
+  installable: boolean;
+  requires?: string[];
+  route?: string;
+  payload: Record<string, unknown>;
+}
+
+export interface ImportProfilePreview {
+  id?: string | null;
+  display_name: string;
+  hostname: string;
+  port: number;
+  username: string;
+  auth_method: string;
+  has_password: boolean;
+  has_sudo_password: boolean;
+  ppk_file_path: string | null;
+  environment: string;
+  notes: string;
+  status: "ready" | "invalid";
+  warnings: string[];
+  errors: string[];
+}
+
+export interface V1ImportPreview {
+  schema_version: number | null;
+  ok: boolean;
+  counts: { profiles: number; valid: number; invalid: number };
+  profiles: ImportProfilePreview[];
+  app_settings: Record<string, unknown>;
+  warnings: string[];
+  note: string;
+}
+
+export interface DemoStatus {
+  enabled: boolean;
+  running: boolean;
+  started_at: string | null;
+  hosts: Array<Record<string, unknown>>;
+  profiles: string[];
+  published: string[];
+  leftover_marker: boolean;
+  note: string;
+}
+
+export interface RegistryEntry {
+  id: string;
+  kind: "template" | "plugin";
+  name: string;
+  version: string;
+  description: string;
+  author: string;
+  source_url: string;
+  sha256: string;
+  tags: string[];
+  installed: boolean;
+  bundled: boolean;
+  installable?: boolean;
+}
+
+export interface Walkthrough {
+  id: string;
+  title: string;
+  summary: string;
+  route: string;
+  duration_sec: number;
+  steps: string[];
+  video_url: string | null;
+  has_video: boolean;
+}
+
+export interface CertificationSection {
+  id: string;
+  title: string;
+  items: string[];
+}
+
+export interface Certification {
+  sections: CertificationSection[];
+  total: number;
+  note: string;
+}
+
+export interface DocEntry {
+  slug: string;
+  title: string;
+  summary: string;
+  headings: string[];
+  words: number;
+}
+
+export interface DocPage {
+  slug: string;
+  title: string;
+  content: string;
+}
+
+export interface BenchmarkWorkload {
+  iterations?: number;
+  events?: number;
+  errors?: number;
+  elapsed_sec?: number;
+  throughput_per_sec?: number;
+  publish_per_sec?: number;
+  p50_ms?: number;
+  p95_ms?: number;
+  max_ms?: number;
+  concurrency?: number;
+  commands?: number;
+}
+
+export interface BenchmarkResult {
+  available: boolean;
+  generated_at?: string;
+  environment?: Record<string, unknown>;
+  workloads?: Record<string, BenchmarkWorkload>;
+  serial?: Record<string, BenchmarkWorkload>;
+  methodology?: string;
+  path?: string;
+}
+
+export interface EcosystemOverview {
+  templates: number;
+  docs: number;
+  registry: number;
+  demo: DemoStatus;
+  walkthroughs: number;
+  certification_items: number;
+  benchmarks: BenchmarkResult;
+}
+
+export interface CollaborationComment {
+  id: string;
+  entity_type: string;
+  entity_id: string;
+  author_type: string;
+  author_name: string;
+  body: string;
+  resolved: boolean;
+  created_at: string | null;
+}
+
+export interface HandoffNote {
+  id: string;
+  from_actor: string;
+  to_actor: string | null;
+  scope_type: string;
+  scope_id: string | null;
+  body: string;
+  status: string;
+  acknowledged_at: string | null;
+  created_at: string | null;
+}
+
+export interface ShareLink {
+  id: string;
+  token_prefix: string;
+  scope_type: string;
+  scope_id: string;
+  permissions: string[];
+  expires_at: string;
+  max_uses: number;
+  uses: number;
+  revoked: boolean;
+  created_by: string;
+  url?: string;
+  token?: string;
+}
+
+export interface OnCallSchedule {
+  id: string;
+  name: string;
+  timezone: string;
+  members: string[];
+  rotation_hours: number;
+  starts_at: string;
+  escalation: Record<string, unknown>[];
+  enabled: boolean;
+}
+
+export interface IncidentChannel {
+  id: string;
+  name: string;
+  status: string;
+  linked_type: string | null;
+  linked_id: string | null;
+  correlation_id: string | null;
+  summary: string | null;
+  closed_at: string | null;
+  created_at: string | null;
+}
+
+export interface TeamWorkspace {
+  id: string;
+  name: string;
+  description: string | null;
+  workspace_id: string | null;
+  members: string[];
+  permissions: Record<string, unknown>;
+  enabled: boolean;
+}
+
+export interface AuditReview {
+  id: string;
+  name: string;
+  status: string;
+  reviewer: string | null;
+  notes: string | null;
+  entry_ids: string[];
+  signed_off_at: string | null;
+  created_at: string | null;
+}
+
+export interface PostmortemTemplate {
+  id: string;
+  name: string;
+  description: string | null;
+  sections: Record<string, unknown>[];
+}
+
+export interface Postmortem {
+  id: string;
+  title: string;
+  status: string;
+  correlation_id: string | null;
+  content: string;
+  signed_off_by: string | null;
+  signed_off_at: string | null;
+  created_at: string | null;
+}
+
+export interface AIOverview {
+  enabled: boolean;
+  autonomy: string;
+  autonomy_levels: string[];
+  self_heal_policies: number;
+  recent_decisions: AIDecision[];
+}
+
+export interface WebhookDelivery {
+  id: string;
+  event_id: string;
+  subscription_id: string | null;
+  subscription_name: string | null;
+  url: string;
+  status: string;
+  attempt: number;
+  response_status: number | null;
+  duration_ms: number;
+  error: string | null;
+  created_at: string | null;
 }

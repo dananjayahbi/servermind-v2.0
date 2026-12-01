@@ -12,6 +12,7 @@ import webbrowser
 from pathlib import Path
 from typing import Any
 
+import httpx
 import typer
 from rich.console import Console
 from rich.table import Table
@@ -285,7 +286,488 @@ def doctor(data_dir: Path = typer.Option(None, help="Data directory")) -> None:
         table.add_row("Dependencies", "ok")
     except Exception as exc:
         table.add_row("Dependencies", f"missing: {exc}")
+    try:
+        with _api_client(data_dir) as client:
+            health = client.get("/api/v1/health").raise_for_status().json()
+            table.add_row("API health", health.get("status", "unknown"))
+            overview = client.get("/api/v1/data/overview").raise_for_status().json()
+            schema = overview.get("schema") or {}
+            table.add_row(
+                "Schema",
+                f"v{schema.get('current', 0)} / supported v{schema.get('supported', 0)}",
+            )
+            plugins = client.get("/api/v1/plugins").raise_for_status().json()
+            table.add_row("Plugins", str(len(plugins.get("plugins") or [])))
+    except Exception as exc:
+        table.add_row("API", f"unreachable ({exc.__class__.__name__})")
     console.print(table)
+
+
+def _api_base(data_dir: Path | None, url: str = "") -> str:
+    if url:
+        return url.rstrip("/")
+    config = RuntimeConfig.from_env(data_dir=data_dir)
+    return f"http://{config.host}:{config.port}"
+
+
+def _api_client(
+    data_dir: Path | None = None,
+    url: str = "",
+    token: str = "",
+) -> httpx.Client:
+    base = _api_base(data_dir, url)
+    resolved = token or os.environ.get("SERVERMIND_OPERATOR_TOKEN") or ""
+    if not resolved:
+        config = RuntimeConfig.from_env(data_dir=data_dir)
+        runtime = config.paths().runtime
+        try:
+            resolved = str(json.loads(runtime.read_text(encoding="utf-8")).get("operator_token") or "")
+        except (OSError, ValueError):
+            resolved = ""
+    client = httpx.Client(base_url=base, timeout=45)
+    if not resolved:
+        try:
+            resolved = str(client.get("/api/v1/auth/session").json().get("token") or "")
+        except Exception:
+            resolved = ""
+    if resolved:
+        client.headers["Authorization"] = f"Bearer {resolved}"
+    return client
+
+
+def _print_json(value: Any) -> None:
+    console.print_json(json.dumps(value, default=str))
+
+
+profiles_app = typer.Typer(help="Server profiles")
+leases_app = typer.Typer(help="Leases and queues")
+runs_app = typer.Typer(help="Workflow executions")
+deploys_app = typer.Typer(help="Deployment targets and runs")
+app.add_typer(profiles_app, name="profiles")
+app.add_typer(leases_app, name="leases")
+app.add_typer(runs_app, name="runs")
+app.add_typer(deploys_app, name="deploys")
+
+
+@profiles_app.command("list")
+def profiles_list(
+    data_dir: Path = typer.Option(None, help="Data directory"),
+    url: str = typer.Option("", help="Backend URL"),
+) -> None:
+    """List server profiles."""
+    with _api_client(data_dir, url) as client:
+        rows = client.get("/api/v1/profiles").raise_for_status().json()
+    table = Table(title="Profiles")
+    table.add_column("ID")
+    table.add_column("Name")
+    table.add_column("Host")
+    table.add_column("Environment")
+    table.add_column("Published")
+    for row in rows:
+        table.add_row(
+            row["id"][:8],
+            row["display_name"],
+            f"{row['username']}@{row['hostname']}:{row['port']}",
+            row.get("environment") or "dev",
+            "yes" if row.get("published") else "no",
+        )
+    console.print(table)
+
+
+@profiles_app.command("create")
+def profiles_create(
+    name: str = typer.Option(..., help="Display name"),
+    hostname: str = typer.Option(..., help="Hostname or IP"),
+    username: str = typer.Option(..., help="SSH username"),
+    port: int = typer.Option(22, help="SSH port"),
+    auth_method: str = typer.Option("password", help="password, ppk, or agent"),
+    password: str = typer.Option("", help="Password (password auth)"),
+    ppk_path: str = typer.Option("", help="PPK file path (ppk auth)"),
+    environment: str = typer.Option("dev", help="prod, staging, dev, or lab"),
+    data_dir: Path = typer.Option(None, help="Data directory"),
+    url: str = typer.Option("", help="Backend URL"),
+) -> None:
+    """Create a server profile."""
+    payload = {
+        "display_name": name,
+        "hostname": hostname,
+        "port": port,
+        "username": username,
+        "auth_method": auth_method,
+        "environment": environment,
+    }
+    if password:
+        payload["password"] = password
+    if ppk_path:
+        payload["ppk_file_path"] = ppk_path
+    with _api_client(data_dir, url) as client:
+        result = client.post("/api/v1/profiles", json=payload).raise_for_status().json()
+    console.print(f"[green]Created profile {result['id']}[/green] {result['display_name']}")
+
+
+@leases_app.command("list")
+def leases_list(
+    status: str = typer.Option("", help="ACTIVE, EXPIRED, RELEASED"),
+    data_dir: Path = typer.Option(None, help="Data directory"),
+    url: str = typer.Option("", help="Backend URL"),
+) -> None:
+    """List leases."""
+    with _api_client(data_dir, url) as client:
+        rows = client.get("/api/v1/leases", params={"status": status or None}).raise_for_status().json()
+    table = Table(title="Leases")
+    for column in ("ID", "Agent", "Server", "Mode", "Status", "Expires"):
+        table.add_column(column)
+    for row in rows:
+        table.add_row(
+            row["id"][:8],
+            (row.get("agent") or {}).get("name", "-"),
+            (row.get("published_server") or {}).get("alias", "-"),
+            row.get("mode", "EXCLUSIVE"),
+            row["status"],
+            row.get("expires_at") or "-",
+        )
+    console.print(table)
+
+
+@leases_app.command("release")
+def leases_release(
+    lease_id: str = typer.Argument(..., help="Lease id"),
+    data_dir: Path = typer.Option(None, help="Data directory"),
+    url: str = typer.Option("", help="Backend URL"),
+) -> None:
+    """Release a lease."""
+    with _api_client(data_dir, url) as client:
+        result = client.delete(f"/api/v1/leases/{lease_id}").raise_for_status().json()
+    _print_json(result)
+
+
+@leases_app.command("queue")
+def leases_queue(
+    data_dir: Path = typer.Option(None, help="Data directory"),
+    url: str = typer.Option("", help="Backend URL"),
+) -> None:
+    """Show the waiting queue."""
+    with _api_client(data_dir, url) as client:
+        rows = client.get("/api/v1/leases/queue").raise_for_status().json()
+    table = Table(title="Lease queue")
+    for column in ("ID", "Agent", "Server", "Priority", "Status"):
+        table.add_column(column)
+    for row in rows:
+        table.add_row(
+            row["id"][:8],
+            (row.get("agent") or {}).get("name", "-"),
+            (row.get("published_server") or {}).get("alias", "-"),
+            str(row.get("priority", 50)),
+            row.get("status", "-"),
+        )
+    console.print(table)
+
+
+@leases_app.command("claim")
+def leases_claim(
+    server: str = typer.Option(..., help="Published server alias"),
+    agent_key: str = typer.Option(..., envvar="SERVERMIND_AGENT_KEY", help="Agent API key"),
+    ttl: int = typer.Option(900, help="Lease TTL in seconds"),
+    url: str = typer.Option("", help="Backend URL"),
+) -> None:
+    """Claim a lease as an agent."""
+    base = _api_base(None, url)
+    with httpx.Client(base_url=base, timeout=45) as client:
+        response = client.post(
+            "/api/v1/agent/ops",
+            headers={"Authorization": f"Bearer {agent_key}"},
+            json={"method": "claim_server", "args": {"server": server, "ttl_seconds": ttl}},
+        )
+    _print_json(response.raise_for_status().json())
+
+
+@runs_app.command("list")
+def runs_list(
+    limit: int = typer.Option(20, help="Rows to show"),
+    data_dir: Path = typer.Option(None, help="Data directory"),
+    url: str = typer.Option("", help="Backend URL"),
+) -> None:
+    """List workflow executions."""
+    with _api_client(data_dir, url) as client:
+        rows = client.get("/api/v1/executions", params={"limit": limit}).raise_for_status().json()
+    table = Table(title="Workflow runs")
+    for column in ("ID", "Workflow", "Status", "Trigger", "Started"):
+        table.add_column(column)
+    for row in rows:
+        table.add_row(
+            row["id"][:8],
+            row.get("workflow_name") or row.get("workflow_id", "-"),
+            row.get("status", "-"),
+            row.get("trigger", "-"),
+            row.get("started_at") or "-",
+        )
+    console.print(table)
+
+
+@runs_app.command("show")
+def runs_show(
+    execution_id: str = typer.Argument(..., help="Execution id"),
+    data_dir: Path = typer.Option(None, help="Data directory"),
+    url: str = typer.Option("", help="Backend URL"),
+) -> None:
+    """Show one execution."""
+    with _api_client(data_dir, url) as client:
+        result = client.get(f"/api/v1/executions/{execution_id}").raise_for_status().json()
+    _print_json(result)
+
+
+@deploys_app.command("list")
+def deploys_list(
+    data_dir: Path = typer.Option(None, help="Data directory"),
+    url: str = typer.Option("", help="Backend URL"),
+) -> None:
+    """List deployment targets."""
+    with _api_client(data_dir, url) as client:
+        rows = client.get("/api/v1/deployments/targets").raise_for_status().json()
+    table = Table(title="Deployment targets")
+    for column in ("ID", "Name", "App", "Environment", "Current", "Status"):
+        table.add_column(column)
+    for row in rows:
+        table.add_row(
+            row["id"][:8],
+            row["name"],
+            row.get("app_name", "-"),
+            row.get("environment", "-"),
+            row.get("current_release_id", "-")[:20],
+            row.get("status", "-"),
+        )
+    console.print(table)
+
+
+@deploys_app.command("releases")
+def deploys_releases(
+    limit: int = typer.Option(20, help="Rows to show"),
+    data_dir: Path = typer.Option(None, help="Data directory"),
+    url: str = typer.Option("", help="Backend URL"),
+) -> None:
+    """List releases."""
+    with _api_client(data_dir, url) as client:
+        rows = client.get("/api/v1/deployments/releases", params={"limit": limit}).raise_for_status().json()
+    table = Table(title="Releases")
+    for column in ("Release", "App", "Status", "Commit", "Built"):
+        table.add_column(column)
+    for row in rows:
+        table.add_row(
+            str(row.get("release_id", "-"))[:22],
+            row.get("app_name", "-"),
+            row.get("status", "-"),
+            str(row.get("commit_sha") or "-")[:10],
+            str(row.get("built_at") or "-"),
+        )
+    console.print(table)
+
+
+@deploys_app.command("runs")
+def deploys_runs(
+    limit: int = typer.Option(20, help="Rows to show"),
+    data_dir: Path = typer.Option(None, help="Data directory"),
+    url: str = typer.Option("", help="Backend URL"),
+) -> None:
+    """List deployment runs."""
+    with _api_client(data_dir, url) as client:
+        rows = client.get("/api/v1/deployments/runs", params={"limit": limit}).raise_for_status().json()
+    for row in rows:
+        console.print(
+            f"[bold]{row['id'][:8]}[/bold] {row.get('status')} {row.get('release_id')} "
+            f"phase={row.get('phase')} target={row.get('target_id')}"
+        )
+
+
+@deploys_app.command("start")
+def deploys_start(
+    target: str = typer.Option(..., help="Target id or name"),
+    release: str = typer.Option(..., help="Release id"),
+    canary: bool = typer.Option(False, help="Deploy to the canary target first"),
+    data_dir: Path = typer.Option(None, help="Data directory"),
+    url: str = typer.Option("", help="Backend URL"),
+) -> None:
+    """Start a deployment."""
+    with _api_client(data_dir, url) as client:
+        result = client.post(
+            "/api/v1/deployments/runs",
+            json={"target_id": target, "release_id": release, "canary": canary},
+        ).raise_for_status().json()
+    _print_json(result)
+
+
+@deploys_app.command("rollback")
+def deploys_rollback(
+    target: str = typer.Option(..., help="Target id or name"),
+    release: str = typer.Option(..., help="Release id to restore"),
+    data_dir: Path = typer.Option(None, help="Data directory"),
+    url: str = typer.Option("", help="Backend URL"),
+) -> None:
+    """Roll a target back to a retained release."""
+    with _api_client(data_dir, url) as client:
+        result = client.post(
+            f"/api/v1/deployments/targets/{target}/rollback",
+            json={"release_id": release},
+        ).raise_for_status().json()
+    _print_json(result)
+
+
+@app.command()
+def logs(
+    limit: int = typer.Option(50, help="Rows to show"),
+    category: str = typer.Option("", help="Audit category"),
+    level: str = typer.Option("", help="INFO, WARNING, ERROR"),
+    data_dir: Path = typer.Option(None, help="Data directory"),
+    url: str = typer.Option("", help="Backend URL"),
+) -> None:
+    """Tail the audit log."""
+    with _api_client(data_dir, url) as client:
+        result = client.get(
+            "/api/v1/logs",
+            params={
+                "limit": limit,
+                "category": category or None,
+                "level": level or None,
+            },
+        ).raise_for_status().json()
+    rows = result.get("items") or result.get("entries") or result
+    table = Table(title="Audit log")
+    for column in ("Time", "Category", "Level", "Action", "Message"):
+        table.add_column(column)
+    for row in rows:
+        table.add_row(
+            row.get("timestamp", row.get("ts", "-")),
+            row.get("category", "-"),
+            row.get("level", "-"),
+            row.get("action", "-"),
+            (row.get("message") or "")[:100],
+        )
+    console.print(table)
+
+
+@app.command()
+def completions(
+    shell: str = typer.Argument("powershell", help="powershell, bash, or zsh"),
+) -> None:
+    """Print a shell completion script."""
+    commands = "serve headless mcp agent profiles leases runs deploys logs doctor install version completions sandbox"
+    if shell.lower() in {"powershell", "pwsh"}:
+        console.print(
+            f"Register-ArgumentCompleter -Native -CommandName servermind -ScriptBlock {{\n"
+            f"  param($wordToComplete, $commandAst, $cursorPosition)\n"
+            f"  $commands = '{commands}'.Split(' ')\n"
+            f"  $commands | Where-Object {{ $_ -like \"$wordToComplete*\" }} | ForEach-Object {{\n"
+            f"    [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_)\n"
+            f"  }}\n"
+            f"}}"
+        )
+        return
+    if shell.lower() == "bash":
+        console.print(
+            "_servermind_completion() {\n"
+            "  local cur=\"${COMP_WORDS[COMP_CWORD]}\"\n"
+            f"  COMPREPLY=( $(compgen -W \"{commands}\" -- \"$cur\") )\n"
+            "}\n"
+            "complete -F _servermind_completion servermind"
+        )
+        return
+    if shell.lower() == "zsh":
+        console.print(
+            "#compdef servermind\n"
+            "_servermind() {\n"
+            f"  compadd -- {commands}\n"
+            "}\n"
+            "compdef _servermind servermind"
+        )
+        return
+    console.print("[red]shell must be powershell, bash, or zsh[/red]")
+    raise typer.Exit(2)
+
+
+@app.command()
+def headless(
+    host: str = typer.Option("127.0.0.1", help="Bind host"),
+    port: int = typer.Option(47831, help="Bind port"),
+    data_dir: Path = typer.Option(None, help="Data directory"),
+    allow_remote: bool = typer.Option(False, "--allow-remote", help="Allow a non-loopback bind"),
+) -> None:
+    """Run the backend without the desktop shell."""
+    import uvicorn
+
+    loopback = host in {"127.0.0.1", "localhost", "::1"}
+    if not loopback and not allow_remote:
+        console.print("[red]Refusing a non-loopback bind without --allow-remote.[/red]")
+        console.print("Put TLS and an authenticating reverse proxy in front before exposing it.")
+        raise typer.Exit(2)
+    config = RuntimeConfig.from_env(data_dir=data_dir, host=host, port=port)
+    config.paths().ensure()
+    from servermind.main import create_app
+
+    console.print(f"[bold]ServerMind {__version__} headless[/bold]")
+    console.print(f"  Console: http://{host}:{port}")
+    console.print(f"  MCP:     http://{host}:{port}/mcp")
+    console.print(f"  Data:    {config.data_dir}")
+    uvicorn.run(create_app(config), host=host, port=port, log_level=config.log_level.lower(), access_log=False)
+
+
+sandbox_app = typer.Typer(help="Local mock SSH fleet")
+app.add_typer(sandbox_app, name="sandbox")
+
+
+@sandbox_app.command("start")
+def sandbox_start(
+    host: str = typer.Option("127.0.0.1", help="Bind host"),
+    port: int = typer.Option(2222, help="Bind port (0 picks a free port)"),
+    root: Path = typer.Option(None, help="Sandbox filesystem root"),
+) -> None:
+    """Run a local mock SSH/SFTP server until interrupted."""
+    from servermind.sandbox import MockSSHServer
+
+    server = MockSSHServer(host=host, port=port, root=root)
+    info = server.start()
+    console.print("[bold green]Mock SSH sandbox running[/bold green]")
+    console.print(f"  Host:     {info['host']}:{info['port']}")
+    console.print(f"  Username: {info['username']}")
+    console.print(f"  Password: {info['password']}")
+    console.print(f"  Root:     {info['root']}")
+    console.print("Press Ctrl+C to stop.")
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        server.stop()
+        console.print("Sandbox stopped.")
+
+
+@sandbox_app.command("seed")
+def sandbox_seed(
+    host: str = typer.Option("127.0.0.1", help="Sandbox host"),
+    port: int = typer.Option(2222, help="Sandbox port"),
+    alias: str = typer.Option("sandbox-1", help="Published server alias"),
+    username: str = typer.Option("sandbox", help="Sandbox username"),
+    password: str = typer.Option("sandbox", help="Sandbox password"),
+    data_dir: Path = typer.Option(None, help="Data directory"),
+    url: str = typer.Option("", help="Backend URL"),
+) -> None:
+    """Create a profile and published server for a running sandbox."""
+    with _api_client(data_dir, url) as client:
+        profile = client.post(
+            "/api/v1/profiles",
+            json={
+                "display_name": alias,
+                "hostname": host,
+                "port": port,
+                "username": username,
+                "auth_method": "password",
+                "password": password,
+                "environment": "lab",
+                "server_class": "sandbox",
+            },
+        ).raise_for_status().json()
+        published = client.post(
+            "/api/v1/servers/published",
+            json={"profile_id": profile["id"], "alias": alias},
+        ).raise_for_status().json()
+    console.print(f"[green]Seeded {alias}[/green] profile={profile['id']} published={published['id']}")
 
 
 def main() -> None:

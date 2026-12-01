@@ -260,6 +260,10 @@ Errors are machine-readable and include `retryable`, `category`, and a `remediat
 
 Tool errors raised through MCP are JSON documents in the `isError` content, so clients can parse the same code, message, remediation, and details as the REST envelope.
 
+## Plugin tools
+
+Plugins can add tools to the live MCP catalogue with `register_custom_tool`. A custom tool requests existing scopes, appears in `get_capabilities` and `get_tool_catalog`, and is subject to the agent profile, tool allowlist, and argument policy. Install the plugin module, enable it in Settings → Developer platform, and restart the backend so the MCP server exposes the new tool name.
+
 ## OpenCode
 
 Add to `opencode.json`:

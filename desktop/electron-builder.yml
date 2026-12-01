@@ -16,9 +16,19 @@ extraResources:
     to: console
   - from: ../backend/dist/servermind-backend
     to: backend
+  - from: ../docs
+    to: docs
+  - from: build/icon.png
+    to: icon.png
 
 asar: true
 compression: normal
+generateUpdatesFilesForAllChannels: true
+detectUpdateChannel: true
+protocols:
+  - name: ServerMind
+    schemes:
+      - servermind
 
 win:
   target:
@@ -26,6 +36,7 @@ win:
       arch:
         - x64
   artifactName: ${productName}-${version}-Setup.${ext}
+  verifyUpdateCodeSignature: true
 
 nsis:
   oneClick: false
@@ -34,13 +45,23 @@ nsis:
   createDesktopShortcut: true
   createStartMenuShortcut: true
   deleteAppDataOnUninstall: false
+  differentialPackage: true
 
 linux:
   target:
     - AppImage
+    - deb
   category: Development
+  maintainer: ServerMind
 
 mac:
   target:
     - dmg
+    - zip
   category: public.app-category.developer-tools
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  extendInfo:
+    NSUserNotificationAlertStyle: alert

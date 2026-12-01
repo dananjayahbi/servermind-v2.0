@@ -26,6 +26,14 @@ async def analytics_summary(state: StateDep, _operator: OperatorDep) -> dict[str
     return data
 
 
+@router.get("/analytics/legacy-summary", deprecated=True)
+async def legacy_analytics_summary(
+    state: StateDep, operator: OperatorDep
+) -> dict[str, Any]:
+    """Deprecated compatibility alias for /analytics/summary."""
+    return await analytics_summary(state, operator)
+
+
 @router.get("/servers/published/{published_id}/metrics")
 async def published_metrics(
     published_id: str,

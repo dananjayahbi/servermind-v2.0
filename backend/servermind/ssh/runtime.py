@@ -311,6 +311,21 @@ class SSHConnection:
             finally:
                 sftp.close()
 
+    def sftp_write(self, path: str, content: str, *, max_bytes: int = 1_000_000) -> dict[str, Any]:
+        payload = content.encode("utf-8")
+        if len(payload) > max_bytes:
+            raise ValueError(f"Content exceeds {max_bytes} bytes")
+        client = self._require_connected()
+        with self._exec_lock:
+            sftp = client.open_sftp()
+            try:
+                resolved = resolve_remote_home(sftp, path)
+                with sftp.open(resolved, "w") as handle:
+                    handle.write(content)
+                return {"path": resolved, "bytes": len(payload)}
+            finally:
+                sftp.close()
+
     def sftp_download(self, remote_path: str, local_path: str) -> int:
         client = self._require_connected()
         target = Path(local_path)

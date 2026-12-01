@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 
@@ -12,6 +13,7 @@ export function ConfirmDialog({
   danger,
   loading,
   onConfirm,
+  children,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -21,6 +23,7 @@ export function ConfirmDialog({
   danger?: boolean;
   loading?: boolean;
   onConfirm: () => void;
+  children?: ReactNode;
 }) {
   return (
     <Modal
@@ -40,7 +43,7 @@ export function ConfirmDialog({
         </>
       }
     >
-      <div className="h-1" />
+      {children ?? <div className="h-1" />}
     </Modal>
   );
 }

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from fastapi import APIRouter, Query
@@ -59,19 +60,20 @@ async def list_leases(
     status: str | None = Query(default=None),
     agent_id: str | None = Query(default=None),
 ) -> list[dict[str, Any]]:
-    return state.leases.list(status=status, agent_id=agent_id)
+    return await asyncio.to_thread(state.leases.list, status=status, agent_id=agent_id)
 
 
 @router.get("/leases/counts")
 async def lease_counts(state: StateDep, _operator: OperatorDep) -> dict[str, Any]:
-    return {
-        "leases": state.leases.counts(),
-        "queue": len(state.leases.list_queue(status="WAITING", limit=1000)),
-        "reservations": len(
-            state.leases.list_reservations(status="SCHEDULED")
-        )
-        + len(state.leases.list_reservations(status="ACTIVE")),
-    }
+    def build() -> dict[str, Any]:
+        return {
+            "leases": state.leases.counts(),
+            "queue": len(state.leases.list_queue(status="WAITING", limit=1000)),
+            "reservations": len(state.leases.list_reservations(status="SCHEDULED"))
+            + len(state.leases.list_reservations(status="ACTIVE")),
+        }
+
+    return await asyncio.to_thread(build)
 
 
 @router.get("/leases/analytics")
@@ -80,7 +82,7 @@ async def lease_analytics(
     _operator: OperatorDep,
     days: int | None = Query(default=None, ge=1, le=365),
 ) -> dict[str, Any]:
-    return state.leases.analytics(days=days)
+    return await asyncio.to_thread(state.leases.analytics, days=days)
 
 
 @router.get("/leases/queue")
@@ -91,13 +93,13 @@ async def list_lease_queue(
     agent_id: str | None = Query(default=None),
     published_server_id: str | None = Query(default=None),
 ) -> list[dict[str, Any]]:
-    entries = state.leases.list_queue(
+    return await asyncio.to_thread(
+        state.leases.list_queue,
         status=status,
         agent_id=agent_id,
         published_id=published_server_id,
         limit=500,
     )
-    return entries
 
 
 @router.delete("/leases/queue/{queue_id}")

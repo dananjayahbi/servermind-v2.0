@@ -1,0 +1,48 @@
+{
+  "generated_at": "2026-12-01T16:35:15.171189+00:00",
+  "environment": {
+    "platform": "Windows-11-10.0.26120-SP0",
+    "python": "3.14.0",
+    "cpu_count": 16,
+    "database": "sqlite",
+    "transport": "loopback mock SSH + in-process uvicorn"
+  },
+  "workloads": {
+    "http_health": {
+      "iterations": 200,
+      "errors": 0,
+      "elapsed_sec": 12.348,
+      "throughput_per_sec": 16.2,
+      "p50_ms": 2935.01,
+      "p95_ms": 3572.52,
+      "max_ms": 4044.63,
+      "concurrency": 50
+    },
+    "lease_queue_read": {
+      "iterations": 200,
+      "errors": 0,
+      "elapsed_sec": 5.998,
+      "throughput_per_sec": 33.3,
+      "p50_ms": 1415.93,
+      "p95_ms": 1730.27,
+      "max_ms": 1937.76,
+      "concurrency": 50
+    },
+    "ssh_command": {
+      "iterations": 30,
+      "errors": 0,
+      "elapsed_sec": 0.514,
+      "throughput_per_sec": 58.4,
+      "p50_ms": 15.8,
+      "p95_ms": 20.8,
+      "max_ms": 31.37,
+      "commands": 30
+    },
+    "event_publish": {
+      "events": 5000,
+      "delivered": 500,
+      "publish_per_sec": 296728.9,
+      "publish_ms_total": 16.85
+    }
+  }
+}

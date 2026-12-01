@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 import socket
 import time
@@ -87,6 +88,7 @@ class AgentOperations:
         workflows: Any | None = None,
         observability: Any | None = None,
         deployments: Any | None = None,
+        ai: Any | None = None,
     ) -> None:
         self.agent = agent
         self.published = published
@@ -106,6 +108,7 @@ class AgentOperations:
         self.workflows = workflows
         self.observability = observability
         self.deployments = deployments
+        self.ai = ai
         self.policy = AgentPolicy(agent, settings)
 
     # ------------------------------------------------------------------
@@ -2098,6 +2101,111 @@ class AgentOperations:
     async def get_tool_catalog(self) -> dict[str, Any]:
         self._tool("get_tool_catalog")
         return self._finish("get_tool_catalog", public_tool_catalog())
+
+    async def get_server_memory(
+        self, *, published_server_id: str, namespace: str = "default"
+    ) -> dict[str, Any]:
+        self._tool("get_server_memory")
+        self._scope("context:write")
+        if self.ai is None:
+            raise ValidationError("Agent memory is not available")
+        result = await asyncio.to_thread(
+            self.ai.get_memory,
+            published_server_id=published_server_id,
+            agent_id=self.agent.id,
+            namespace=namespace,
+        )
+        return self._finish("get_server_memory", result)
+
+    async def set_server_memory(
+        self,
+        *,
+        published_server_id: str,
+        key: str,
+        value: dict[str, Any],
+        namespace: str = "default",
+    ) -> dict[str, Any]:
+        self._tool("set_server_memory")
+        self._scope("context:write")
+        if self.ai is None:
+            raise ValidationError("Agent memory is not available")
+        result = await asyncio.to_thread(
+            self.ai.set_memory,
+            published_server_id=published_server_id,
+            key=key,
+            value=value,
+            agent_id=self.agent.id,
+            namespace=namespace,
+            updated_by=self.agent.name,
+        )
+        return self._finish("set_server_memory", result)
+
+    async def chat_ops(self, *, message: str, execute: bool = False) -> dict[str, Any]:
+        self._tool("chat_ops")
+        self._scope("context:write")
+        if self.ai is None:
+            raise ValidationError("Chat-ops is not available")
+        if not self.settings.get("ai_chat_ops_enabled", True):
+            raise ValidationError("Chat-ops is disabled")
+        plan = await asyncio.to_thread(self.ai.chat_ops_plan, message)
+        results: list[dict[str, Any]] = []
+        if execute:
+            allowed = {
+                "list_servers": self.list_servers,
+                "claim_server": self.claim_server,
+                "execute_command": self.execute_command,
+                "release_lease": self.release_lease,
+            }
+            for step in plan["steps"]:
+                tool = step.get("tool")
+                args = step.get("args") or {}
+                if tool not in allowed:
+                    results.append({"tool": tool, "status": "blocked", "reason": "not allowed"})
+                    continue
+                if "{{lease_id}}" in json.dumps(args):
+                    results.append({"tool": tool, "status": "blocked", "reason": "lease_id is required"})
+                    continue
+                try:
+                    self._tool(tool)
+                    result = await allowed[tool](**args)
+                    results.append({"tool": tool, "status": "ok", "result": result})
+                except Exception as exc:
+                    results.append({"tool": tool, "status": "failed", "reason": str(exc)})
+            plan["execute"] = True
+            plan["results"] = results
+            if self.ai is not None:
+                await asyncio.to_thread(
+                    self.ai.record_decision,
+                    "chat_ops_execute",
+                    input={"message": message},
+                    output={"results": results},
+                    policy={"plan_first": False},
+                    status="EXECUTED",
+                    actor_type="AGENT",
+                    actor_name=self.agent.name,
+                )
+        return self._finish("chat_ops", plan)
+
+    async def call_custom_tool(
+        self, name: str, arguments: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        """Invoke a plugin-registered MCP tool under normal policy checks."""
+        from servermind.mcp.custom import ToolCallContext, get_custom_tool
+
+        spec = get_custom_tool(name)
+        if spec is None:
+            raise ValidationError(f"Unknown custom tool: {name}")
+        self._tool(name)
+        context = ToolCallContext(
+            agent=self.agent,
+            operations=self,
+            settings=self.settings,
+            audit=self.audit,
+        )
+        result = spec.handler(context, arguments or {})
+        if hasattr(result, "__await__"):
+            result = await result  # type: ignore[misc]
+        return self._finish(name, {"tool": name, "result": result})
 
     async def list_error_codes(self) -> dict[str, Any]:
         self._tool("list_error_codes")

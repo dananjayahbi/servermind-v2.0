@@ -79,6 +79,38 @@ class AgentService:
         self.limiter = RateLimiter()
         # Wired by AppState after the tunnel service exists.
         self.tunnels: Any | None = None
+        # Agent presence and usage counters are coalesced so every authenticated
+        # request does not have to commit a write (SQLite serializes writers).
+        self._usage_lock = threading.Lock()
+        self._usage: dict[str, dict[str, Any]] = {}
+
+    def _note_usage(self, agent_id: str, *, ip: str | None) -> None:
+        with self._usage_lock:
+            entry = self._usage.setdefault(
+                agent_id, {"last_seen_at": None, "last_used_ip": ip, "requests": 0}
+            )
+            entry["last_seen_at"] = utcnow()
+            entry["last_used_ip"] = ip
+            entry["requests"] += 1
+
+    def flush_usage(self) -> int:
+        """Persist coalesced presence and usage counters."""
+        with self._usage_lock:
+            pending = self._usage
+            self._usage = {}
+        if not pending:
+            return 0
+        with session_scope() as db:
+            for agent_id, entry in pending.items():
+                agent = db.get(Agent, agent_id)
+                if agent is None:
+                    continue
+                if entry.get("last_seen_at") is not None:
+                    agent.last_seen_at = entry["last_seen_at"]
+                if entry.get("last_used_ip") is not None:
+                    agent.last_used_ip = entry["last_used_ip"]
+                agent.request_count = int(agent.request_count or 0) + int(entry["requests"])
+        return len(pending)
 
     def _stop_tunnels(self, agent_id: str) -> int:
         if self.tunnels is None:
@@ -384,9 +416,10 @@ class AgentService:
                 raise AgentRevokedError("This agent key has expired")
             effective_limit = int(agent.rate_limit_per_minute or rate_limit)
             self.limiter.check(agent.id, effective_limit)
-            agent.last_seen_at = utcnow()
+            now = utcnow()
+            agent.last_seen_at = now
             agent.last_used_ip = ip
             agent.request_count += 1
-            db.flush()
+            self._note_usage(agent.id, ip=ip)
             db.expunge(agent)
             return agent

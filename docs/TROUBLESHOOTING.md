@@ -107,6 +107,111 @@ This deletes profiles, agents, workflows, logs, and artifacts. Never do this on 
 - If the forecast says "not enough samples", lower `forecast_min_points` or wait for more metric snapshots.
 - If log tail fails, confirm the published server is connected and the unit, path, or container exists on the target.
 
+## Ecosystem
+
+- A v1 import preview reports no profiles: confirm the file is a v1 `config.json` with `schema_version`, `app_settings`, and `server_profiles`. v2 workspace bundles use a different format.
+- Demo mode does not start: check `ecosystem_demo_enabled`, and whether the loopback ports or the profile aliases are already in use.
+- Demo profiles survive a crash: restart the backend; startup cleanup reads `<data_dir>/demo.json` and removes them, or use **Demo → Stop**.
+- Docs search is empty: the backend could not find a docs root. Set `ecosystem_docs_dir` or `SERVERMIND_DOCS_DIR`, or place the docs next to the executable.
+- A registry plugin install is refused: plugin installation is off by default. Set `ecosystem_plugin_install_enabled` only for a checksum you have reviewed.
+- A registry checksum fails: the downloaded bytes do not match `sha256`; re-fetch or update the entry.
+- A gallery install fails: the workflow or runbook service rejected the payload (for example a missing `profile_id`); read the error envelope.
+
+## Reliability
+
+- The backend keeps restarting: the desktop supervisor retries three times with 2s/5s/10s backoff, then offers a dialog and tray restart. See the desktop log for the child process exit code.
+- Workflows show `INTERRUPTED` after a crash: resume from checkpoint, or enable `reliability_auto_resume` to do it at boot.
+- A host rejects commands with `503` and `retry_after_sec`: its circuit breaker is open. Wait for the cooldown or reset it from `/reliability`.
+- The status board says `degraded`: inspect the degradations list and dependency checks; a dropped-event ratio above 10% or a subsystem failure will set it.
+- A chaos scenario fails: `backend-restart` needs a writable database, `backup-corruption` needs a usable backup, and `event-drop` needs broker stats.
+- A restore drill fails: the backup failed verification; run `POST /api/v1/data/backups/{id}/verify` and inspect the checksum/integrity detail.
+- Error-budget alerts do not appear: create or evaluate an SLO under `/observability`; alerts fire only when a remaining budget drops below the threshold.
+
+## Scale
+
+- A job stays PENDING: check `worker_threads` and the Scale workspace; workers claim by priority and creation time.
+- A job is FAILED: inspect its error; retry by enqueuing a new job. `max_attempts` applies to transient execution failures.
+- Cache looks stale: lower `cache_ttl_sec` or clear it from the Scale workspace.
+- Load test fails: the harness calls the loopback health endpoint; ensure the backend port is correct and the concurrency is below the cap.
+- Output is missing: spill files live under the data directory `artifacts/outputs`; the index is in memory for the current process.
+- Fairness is uneven: priority outweighs fair share by design; reduce priorities or wait for recent grant counts to age.
+- Partitions are empty: run the monthly rollup first; rollups are derived from command records.
+
+## Collaboration
+
+- A share link returns 404 after revoke or expiry; create a fresh link. The raw token is shown only once.
+- Quorum approval stays PENDING: each approval must come from a distinct operator; check `/api/v1/collaboration/approval-votes/{id}`.
+- Presence is empty: send a heartbeat from the console or API; entries expire after 90 seconds.
+- On-call shows the wrong person: check `starts_at`, `rotation_hours`, and member order; the schedule uses UTC arithmetic.
+- An incident thread is missing: open it with `linked_type`/`linked_id`, then add comments with `entity_type=incident`.
+- Audit review sign-off is refused: only a review in OPEN state can be signed; list the current state first.
+- Postmortem generation is empty: pass a correlation id with matching audit events, or paste content manually.
+
+## Intelligence
+
+- A draft looks generic: put the command in backticks or write “run …”; the parser uses it directly.
+- Deploy risk is high: inspect migrations, recent failures, and target health before overriding the recommendation.
+- Triage severity is high without a clear cause: open the newest audit evidence and the linked deployment run.
+- Self-heal shows no proposals: add an enabled policy with a matching pattern/category and `min_count`.
+- Chat-ops execution says lease required: claim first and pass the real lease id; plan mode does not execute.
+- Anomaly output is empty: the window needs at least three hourly samples and a category with enough activity.
+- Decision traces are missing: confirm `ai_enabled` and check the browser/API request; traces are per call.
+
+## Desktop shell
+
+- The tray stays after closing the window; use the tray menu to quit. Set `closeToTray` to false in desktop settings if you prefer close-to-quit.
+- “No update available” or update errors: set `updateFeed` to a generic feed containing `latest.yml` and signed artifacts. Without a feed, updates are disabled.
+- Remote mode loads the URL in `remoteUrl`; nothing is started locally. Use HTTPS off-machine.
+- `servermind://` links are registered by the installer. On Linux the desktop file must be installed for the protocol to resolve.
+- Portable mode uses `ServerMind-data` beside the executable; the directory must be writable.
+- Crash reports are local dumps only and off by default; enable them in Settings → Desktop.
+- If the backend is missing, choose the offline shell to inspect cached pages.
+
+## Console and UX
+
+- The onboarding wizard can be reopened by clearing `servermind.onboardingDone` in local storage; it is per browser.
+- Preferences (density, motion, palette, language) are local per browser and stored under `servermind.*`.
+- PWA install requires a secure context. `127.0.0.1` is treated as secure; `http://<lan-ip>` is not.
+- The offline shell only shows cached pages. API and MCP requests are never cached; reconnect to the local backend.
+- Tiled terminal panes are separate terminal documents; a disconnected session shows its own state in that pane.
+- File editing requires a connected session. Writes are audited; use the diff preview before saving.
+- If a shortcut does not fire, focus may be in an input; press Escape first.
+- RTL is set on `<html>` when Arabic is selected; a hard refresh resets any stale direction.
+
+## Integrations
+
+- A provider says `incomplete`: enable it and provide every required target/secret; the badge distinguishes off from incomplete.
+- A secret is missing: store it as a workflow secret and reference its name, not the token itself.
+- Jira returns 401: the secret is the API token and `options.email` must match the Atlassian account.
+- S3 returns 403: verify the access key, secret, region, bucket, and endpoint; date skew also breaks SigV4.
+- Ansible cannot find the playbook: set `options.playbook_root`, or use an absolute path.
+- Kubernetes returns a connection error: check `options.context` and that `kubectl` is on PATH.
+- Kafka/NATS publish fails with an install message: install `confluent-kafka` or `nats-py` in the backend environment.
+- A webhook is rejected: verify the provider-specific signature/token and use the raw body.
+- Failed integration attempts do not retry automatically; fix the provider and run Test or Send again.
+
+## Developer platform
+
+- A plugin did not load: check the module path is importable by the backend process, then inspect the Developers page or `GET /api/v1/plugins` for the load error.
+- A custom MCP tool is missing: reload or restart after registering it. A running MCP server keeps its startup tool list.
+- A custom tool says `TOOL_NOT_ALLOWED`: the agent's profile, scopes, or tool allowlist does not include it. Update the key policy; do not widen the tool's scopes.
+- GitHub returns 403: verify `X-Hub-Signature-256` with the configured webhook secret and use the raw request body.
+- A GitHub event is accepted but ignored: no mapping matched. Check `owner/repo`, `owner/repo#branch`, or `owner/repo:event`.
+- `servermind doctor` cannot reach the API: the backend is not running on the configured host/port, or the token in `runtime.json` is stale.
+- The sandbox refuses SFTP: the subsystem is rooted under the sandbox directory; use absolute paths inside it.
+- The TypeScript SDK does not resolve: build `sdk/typescript` first, or use its source through your workspace tooling.
+
+## Data and recovery
+
+- `SCHEMA_TOO_NEW`: the database was written by a newer ServerMind build. Upgrade the application; do not edit `user_version` by hand.
+- Backup verification fails: the file changed after creation or the checksum is stale. Create a fresh backup and keep the failed file for forensics.
+- Restore refuses to run: only `VERIFIED` backups restore. Run verification, then retry with explicit confirmation.
+- Point-in-time recovery has no base: create a WAL base first from the Backups & recovery tab, then retry the timestamp.
+- A workspace activation reports `restart_required`: this is expected. Restart the backend or Electron app so the new data directory and key ring load.
+- Imported secrets are unreadable: the bundle was exported without keys and the target workspace uses a different key ring. Re-export with keys or re-enter the secrets.
+- Outbox events stay `DEAD`: inspect the last error, fix the consumer, then use Retry or Replay. Delivery is at least once; consumers should deduplicate by event id.
+- The analytics replica is unreachable: reporting falls back to the primary. Refresh the replica from the Data workspace and confirm the configured path or URL.
+
 ## Deployments
 
 - If a build fails, check the stack preset. Next.js and Node presets run a real install/build; point the target at a directory with the expected lockfile or override the build command.

@@ -48,6 +48,15 @@ class BudgetManager:
             "limit": self._limits.get(agent_id, 0),
         }
 
+    def snapshot_all(self) -> dict[str, dict[str, int]]:
+        return {
+            agent_id: {
+                "active_calls": self._active.get(agent_id, 0),
+                "limit": self._limits.get(agent_id, 0),
+            }
+            for agent_id in set(self._active) | set(self._limits)
+        }
+
     def reset(self, agent_id: str) -> None:
         self._semaphores.pop(agent_id, None)
         self._limits.pop(agent_id, None)

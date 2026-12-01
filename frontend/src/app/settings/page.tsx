@@ -6,12 +6,15 @@ import { toast } from "sonner";
 import {
   Activity,
   AlertTriangle,
+  Bug,
   CalendarClock,
   Database,
+  Download,
   Gauge,
   KeyRound,
   Layers3,
   LockKeyhole,
+  Monitor,
   Plus,
   Radar,
   RefreshCw,
@@ -253,10 +256,48 @@ export default function SettingsPage() {
   const settings = useSettings();
   const [form, setForm] = useState<AppSettings | null>(null);
   const [resetOpen, setResetOpen] = useState(false);
+  const [desktop, setDesktop] = useState<{
+    settings?: Record<string, unknown>;
+    portable?: boolean;
+    dataDir?: string;
+    version?: string;
+    status?: Record<string, unknown>;
+  } | null>(null);
+  const [remoteDraft, setRemoteDraft] = useState({ mode: "local", url: "" });
 
   useEffect(() => {
     if (settings.data) setForm(settings.data);
   }, [settings.data]);
+
+  useEffect(() => {
+    const bridge = window.servermindDesktop;
+    if (!bridge) return;
+    void bridge.getInfo().then((info) => {
+      const value = info as typeof desktop;
+      setDesktop(value);
+      const desktopSettings = (value?.settings ?? {}) as Record<string, unknown>;
+      setRemoteDraft({
+        mode: String(desktopSettings.backendMode ?? "local"),
+        url: String(desktopSettings.remoteUrl ?? ""),
+      });
+    });
+  }, []);
+
+  const saveDesktop = async (patch: Record<string, unknown>) => {
+    const bridge = window.servermindDesktop;
+    if (!bridge) return;
+    const next = (await bridge.updateSettings(patch)) as Record<string, unknown>;
+    setDesktop((current) => ({ ...(current ?? {}), settings: next }));
+    toast.success("Desktop preference saved");
+  };
+
+  const checkUpdates = async () => {
+    const bridge = window.servermindDesktop;
+    if (!bridge) return;
+    const result = (await bridge.checkForUpdates()) as Record<string, unknown>;
+    if (result.available) toast.success(`Update ${String(result.version)} is available`);
+    else toast.message("No update available", { description: String(result.reason ?? result.error ?? "You are current.") });
+  };
 
   const save = useMutation({
     mutationFn: () => {
@@ -823,6 +864,97 @@ export default function SettingsPage() {
           </Card>
 
           <Card>
+            <CardHeader icon={<Database size={15} />} title="Data & recovery" subtitle="Backups, retention, outbox, and read replicas" />
+            <CardBody className="grid gap-4 pt-4 sm:grid-cols-2">
+              <div className="flex items-center justify-between rounded-xl border border-line bg-surface-muted/60 px-3.5 py-3 sm:col-span-2">
+                <div>
+                  <p className="text-[11.5px] font-semibold text-ink">Enable scheduled backups</p>
+                  <p className="text-[9.5px] text-muted">WAL-safe snapshots with integrity verification</p>
+                </div>
+                <Switch checked={form.backup_enabled} onCheckedChange={(value) => set("backup_enabled", value)} />
+              </div>
+              <Field label="Backup interval (hours)">
+                <Input type="number" value={form.backup_schedule_hours} onChange={(event) => set("backup_schedule_hours", Number(event.target.value))} />
+              </Field>
+              <Field label="Keep backups">
+                <Input type="number" value={form.backup_retention_count} onChange={(event) => set("backup_retention_count", Number(event.target.value))} />
+              </Field>
+              <Field label="WAL archive interval (sec)">
+                <Input type="number" value={form.wal_archive_interval_sec} onChange={(event) => set("wal_archive_interval_sec", Number(event.target.value))} />
+              </Field>
+              <Field label="WAL base interval (sec)">
+                <Input type="number" value={form.wal_base_interval_sec} onChange={(event) => set("wal_base_interval_sec", Number(event.target.value))} />
+              </Field>
+              <Field label="Archive retention (days)">
+                <Input type="number" value={form.archive_retention_days} onChange={(event) => set("archive_retention_days", Number(event.target.value))} />
+              </Field>
+              <Field label="Outbox retention (days)">
+                <Input type="number" value={form.outbox_retention_days} onChange={(event) => set("outbox_retention_days", Number(event.target.value))} />
+              </Field>
+              <Field label="Outbox max attempts">
+                <Input type="number" value={form.outbox_max_attempts} onChange={(event) => set("outbox_max_attempts", Number(event.target.value))} />
+              </Field>
+              <Field label="Analytics replica URL" hint="blank disables the replica">
+                <Input value={form.analytics_replica_url} onChange={(event) => set("analytics_replica_url", event.target.value)} placeholder="sqlite:///E:/data/replica.db" />
+              </Field>
+              {[
+                ["backup_verify_after_create", "Verify every backup after creation"],
+                ["wal_archive_enabled", "Archive WAL recovery points"],
+                ["retention_enabled", "Run per-table retention daily"],
+                ["outbox_enabled", "Persist and deliver domain events"],
+                ["analytics_replica_enabled", "Route analytics reads to the replica"],
+                ["data_require_confirm_restore", "Require confirmation for restores"],
+              ].map(([key, label]) => (
+                <div key={key} className="flex items-center justify-between rounded-xl border border-line bg-surface-muted/60 px-3.5 py-3 sm:col-span-2">
+                  <p className="text-[11.5px] font-semibold text-ink">{label}</p>
+                  <Switch checked={Boolean(form[key as keyof AppSettings])} onCheckedChange={(value) => set(key as keyof AppSettings, value)} />
+                </div>
+              ))}
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader icon={<Waypoints size={15} />} title="Developer platform" subtitle="Plugins, custom tools, and GitHub App" />
+            <CardBody className="grid gap-4 pt-4 sm:grid-cols-2">
+              <div className="flex items-center justify-between rounded-xl border border-line bg-surface-muted/60 px-3.5 py-3 sm:col-span-2">
+                <div>
+                  <p className="text-[11.5px] font-semibold text-ink">Enable plugins</p>
+                  <p className="text-[9.5px] text-muted">Load local modules and entry points registered under servermind.plugins</p>
+                </div>
+                <Switch checked={form.plugins_enabled} onCheckedChange={(value) => set("plugins_enabled", value)} />
+              </div>
+              <Field label="Plugin modules" hint="one importable module per line" className="sm:col-span-2">
+                <Textarea
+                  value={form.plugin_modules.join("\n")}
+                  onChange={(event) => set("plugin_modules", event.target.value.split("\n").map((line) => line.trim()).filter(Boolean))}
+                  rows={3}
+                  className="font-mono text-[10.5px]"
+                />
+              </Field>
+              <div className="flex items-center justify-between rounded-xl border border-line bg-surface-muted/60 px-3.5 py-3 sm:col-span-2">
+                <p className="text-[11.5px] font-semibold text-ink">Discover installed entry points</p>
+                <Switch checked={form.plugin_allow_entry_points} onCheckedChange={(value) => set("plugin_allow_entry_points", value)} />
+              </div>
+              <div className="flex items-center justify-between rounded-xl border border-line bg-surface-muted/60 px-3.5 py-3 sm:col-span-2">
+                <div>
+                  <p className="text-[11.5px] font-semibold text-ink">Enable GitHub App</p>
+                  <p className="text-[9.5px] text-muted">Signed push and pull-request webhooks dispatch mapped workflows</p>
+                </div>
+                <Switch checked={form.github_enabled} onCheckedChange={(value) => set("github_enabled", value)} />
+              </div>
+              <Field label="GitHub App ID">
+                <Input value={form.github_app_id} onChange={(event) => set("github_app_id", event.target.value)} />
+              </Field>
+              <Field label="Webhook secret name" hint="workflow secret">
+                <Input value={form.github_webhook_secret_secret} onChange={(event) => set("github_webhook_secret_secret", event.target.value)} />
+              </Field>
+              <Field label="Private key secret name" hint="workflow secret">
+                <Input value={form.github_private_key_secret} onChange={(event) => set("github_private_key_secret", event.target.value)} />
+              </Field>
+            </CardBody>
+          </Card>
+
+          <Card>
             <CardHeader icon={<LockKeyhole size={15} />} title="Security & uploads" subtitle="Agent filesystem access" />
             <CardBody className="space-y-4 pt-4">
               <div className="flex items-center justify-between rounded-xl border border-line bg-surface-muted/60 px-3.5 py-3">
@@ -886,6 +1018,67 @@ export default function SettingsPage() {
               </div>
             </CardBody>
           </Card>
+
+          {desktop ? (
+            <Card>
+              <CardHeader icon={<Monitor size={15} />} title="Desktop" subtitle="Shell, updates, notifications, and startup" />
+              <CardBody className="grid gap-4 pt-4 sm:grid-cols-2">
+                <div className="flex items-center justify-between rounded-xl border border-line bg-surface-muted/60 px-3.5 py-3 sm:col-span-2">
+                  <div>
+                    <p className="text-[11.5px] font-semibold text-ink">Remote backend</p>
+                    <p className="text-[9.5px] text-muted">Keep the desktop UI and connect to another ServerMind engine</p>
+                  </div>
+                  <Switch
+                    checked={remoteDraft.mode === "remote"}
+                    onCheckedChange={(value) => setRemoteDraft({ ...remoteDraft, mode: value ? "remote" : "local" })}
+                  />
+                </div>
+                <Field label="Backend mode">
+                  <Select value={remoteDraft.mode} onChange={(event) => setRemoteDraft({ ...remoteDraft, mode: event.target.value })}>
+                    <option value="local">Local sidecar</option>
+                    <option value="remote">Remote backend</option>
+                  </Select>
+                </Field>
+                <Field label="Remote URL" hint="https:// recommended">
+                  <Input value={remoteDraft.url} onChange={(event) => setRemoteDraft({ ...remoteDraft, url: event.target.value })} placeholder="https://servermind.example" />
+                </Field>
+                <div className="flex items-center justify-between rounded-xl border border-line bg-surface-muted/60 px-3.5 py-3">
+                  <p className="text-[11.5px] font-semibold text-ink">Launch at login</p>
+                  <Switch checked={Boolean((desktop.settings as Record<string, unknown>)?.launchAtLogin)} onCheckedChange={(value) => saveDesktop({ launchAtLogin: value })} />
+                </div>
+                <div className="flex items-center justify-between rounded-xl border border-line bg-surface-muted/60 px-3.5 py-3">
+                  <p className="text-[11.5px] font-semibold text-ink">Desktop notifications</p>
+                  <Switch checked={Boolean((desktop.settings as Record<string, unknown>)?.notifications ?? true)} onCheckedChange={(value) => saveDesktop({ notifications: value })} />
+                </div>
+                <div className="flex items-center justify-between rounded-xl border border-line bg-surface-muted/60 px-3.5 py-3">
+                  <div>
+                    <p className="text-[11.5px] font-semibold text-ink">Crash reports</p>
+                    <p className="text-[9.5px] text-muted">Local dumps only; off by default</p>
+                  </div>
+                  <Switch
+                    checked={Boolean((desktop.settings as Record<string, unknown>)?.crashReports)}
+                    onCheckedChange={async (value) => {
+                      const bridge = window.servermindDesktop;
+                      if (!bridge) return;
+                      const next = (await bridge.toggleCrashReports(value)) as Record<string, unknown>;
+                      setDesktop((current) => ({ ...(current ?? {}), settings: next }));
+                    }}
+                  />
+                </div>
+                <div className="flex flex-wrap gap-2 sm:col-span-2">
+                  <Button size="sm" variant="secondary" onClick={() => saveDesktop({ backendMode: remoteDraft.mode, remoteUrl: remoteDraft.url })}>
+                    <Save size={14} /> Save desktop connection
+                  </Button>
+                  <Button size="sm" variant="secondary" onClick={checkUpdates}><Download size={14} /> Check updates</Button>
+                  <Button size="sm" variant="ghost" onClick={() => window.servermindDesktop?.diagnostics().then((info) => toast.message("Diagnostics", { description: JSON.stringify(info).slice(0, 300) }))}>
+                    <Bug size={14} /> Diagnostics
+                  </Button>
+                  {desktop.portable ? <Badge tone="amber">portable</Badge> : null}
+                  {desktop.status ? <Badge tone={desktop.status.healthy ? "mint" : "danger"}>{desktop.status.healthy ? "backend online" : "offline"}</Badge> : null}
+                </div>
+              </CardBody>
+            </Card>
+          ) : null}
 
           <Card>
             <CardHeader icon={<Server size={15} />} title="System" subtitle="Where ServerMind keeps state" />

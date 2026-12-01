@@ -13,7 +13,9 @@ router = APIRouter(tags=["settings"])
 
 
 class SettingsUpdate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    # The service owns the canonical key set and validation. Keeping extra
+    # values allows new settings batches to ship without a second schema.
+    model_config = ConfigDict(extra="allow")
 
     default_command_timeout_sec: int | None = None
     max_output_bytes: int | None = None
@@ -70,6 +72,25 @@ class SettingsUpdate(BaseModel):
     service_use_sudo: bool | None = None
     mcp_idempotency_ttl_sec: int | None = None
     file_read_max_bytes: int | None = None
+    backup_enabled: bool | None = None
+    backup_schedule_hours: int | None = None
+    backup_retention_count: int | None = None
+    backup_verify_after_create: bool | None = None
+    wal_archive_enabled: bool | None = None
+    wal_archive_interval_sec: int | None = None
+    wal_base_interval_sec: int | None = None
+    wal_archive_retention_count: int | None = None
+    retention_enabled: bool | None = None
+    retention_default_days: int | None = None
+    archive_retention_days: int | None = None
+    outbox_enabled: bool | None = None
+    outbox_max_attempts: int | None = None
+    outbox_retention_days: int | None = None
+    analytics_replica_url: str | None = None
+    analytics_replica_enabled: bool | None = None
+    key_rotation_reminder_days: int | None = None
+    schema_compatibility_check: bool | None = None
+    data_require_confirm_restore: bool | None = None
 
 
 def _enrich(state: StateDep) -> dict[str, Any]:

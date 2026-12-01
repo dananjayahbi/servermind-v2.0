@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from fastapi import APIRouter
@@ -21,14 +22,14 @@ class PublishRequest(BaseModel):
 
 @router.get("/servers/published")
 async def list_published(state: StateDep, _operator: OperatorDep) -> list[dict[str, Any]]:
-    return state.published.list()
+    return await asyncio.to_thread(state.published.list)
 
 
 @router.get("/servers/published/{published_id}")
 async def get_published(
     published_id: str, state: StateDep, _operator: OperatorDep
 ) -> dict[str, Any]:
-    return state.published.get(published_id)
+    return await asyncio.to_thread(state.published.get, published_id)
 
 
 @router.post("/servers/published", status_code=201)

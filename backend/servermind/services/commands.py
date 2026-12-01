@@ -194,6 +194,29 @@ class CommandService:
         value = int(requested if requested is not None else default)
         return max(1, min(value, 86400))
 
+    def _breaker_key(self, connection: Any) -> str:
+        profile = getattr(connection, "profile", None)
+        if isinstance(profile, dict):
+            return str(profile.get("hostname") or connection.id)
+        return str(getattr(profile, "hostname", None) or connection.id)
+
+    def _breaker_guard(self, connection: Any) -> Any:
+        reliability = getattr(self, "reliability", None)
+        if reliability is None:
+            return None
+        key = self._breaker_key(connection)
+        reliability.breakers.assert_allowed(key)
+        return key
+
+    def _breaker_record(self, key: Any, result: Any) -> None:
+        reliability = getattr(self, "reliability", None)
+        if reliability is None or key is None:
+            return
+        success = result.status == "COMPLETED" and result.exit_code in (None, 0)
+        reliability.breakers.record(
+            key, success=success, error=None if success else f"exit {result.exit_code}"
+        )
+
     def execute_agent(
         self,
         *,
@@ -214,6 +237,7 @@ class CommandService:
                 f"Server is not connected (state: {connection.state})",
                 details={"connection_id": connection.id, "state": connection.state},
             )
+        breaker_key = self._breaker_guard(connection)
         timeout = self._timeout(timeout_sec)
         request = CommandRequest(
             command_text=command,
@@ -271,6 +295,7 @@ class CommandService:
             span_state["attributes"]["status"] = result.status
             if result.status in {"ERROR", "TIMED_OUT"} or result.exit_code not in (None, 0):
                 span_state["status"] = "ERROR"
+        self._breaker_record(breaker_key, result)
         if result.status == "TIMED_OUT":
             level = "WARNING"
         elif result.status == "ERROR" or (result.exit_code not in (None, 0)):
@@ -355,6 +380,7 @@ class CommandService:
                 f"Connection is not available (state: {connection.state})",
                 details={"connection_id": connection_id, "state": connection.state},
             )
+        breaker_key = self._breaker_guard(connection)
         timeout = self._timeout(timeout_sec)
         request = CommandRequest(
             command_text=command,
@@ -389,6 +415,7 @@ class CommandService:
             span_state["attributes"]["status"] = result.status
             if result.status in {"ERROR", "TIMED_OUT"} or result.exit_code not in (None, 0):
                 span_state["status"] = "ERROR"
+        self._breaker_record(breaker_key, result)
         if result.status == "TIMED_OUT":
             level = "WARNING"
         elif result.status == "ERROR" or (result.exit_code not in (None, 0)):

@@ -31,6 +31,7 @@ At runtime:
 resources/
   console/                 copied from frontend/out
   backend/servermind-backend.exe
+  docs/                    copied from docs/ for the in-console documentation workspace
   app.asar                 electron code
 ```
 
@@ -41,8 +42,8 @@ The main process:
 3. Creates `%APPDATA%/ServerMind/data` (via `app.getPath("userData")`).
 4. Starts the backend with `serve --port ... --data-dir ...` and points `SERVERMIND_FRONTEND_DIST` at `resources/console`.
 5. Polls `/api/v1/health`.
-6. Loads `http://127.0.0.1:<port>/dashboard`.
-7. Kills the backend tree on quit and reports unexpected backend exits.
+6. Loads `http://127.0.0.1:<port>/command`.
+7. Kills the backend tree on quit and reports unexpected backend exits; restarts it with backoff if it stops unexpectedly.
 
 ## Development
 
@@ -101,10 +102,54 @@ Targets: NSIS on Windows, DMG on macOS, AppImage on Linux. Build each target on 
 - MCP endpoint works at `http://127.0.0.1:<port>/mcp`.
 - Uninstall keeps user data by default.
 
-## Future options
+## Distribution features
 
-- Signed installers and auto-update.
-- OS keychain for the Fernet key instead of a file.
-- Tray icon with backend status.
-- Deep links for `servermind://` agent setup.
-- Multi-window support for terminals.
+### Code signing
+
+Set the standard electron-builder variables before building:
+
+- Windows: `CSC_LINK` and `CSC_KEY_PASSWORD` (or a certificate in the store); `verifyUpdateCodeSignature` is enabled.
+- macOS: `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, and `APPLE_TEAM_ID`; hardened runtime and entitlements are enabled.
+- Linux: sign the AppImage/deb with your repository key.
+
+Without a certificate the build still succeeds and prints “no code signing certificate configured”; the installer is unsigned and should not be distributed publicly.
+
+### Auto-updates
+
+`electron-updater` checks a generic feed when `updateFeed` is set in desktop settings. Download is staged: a client only accepts a release when its stable bucket for `clientId:version` is below `stagedRollout` (0–100). Updates download in the background and install on quit; the tray and native notification report availability. The feed must contain signed artifacts and `latest.yml`.
+
+### Backend supervision
+
+If the sidecar exits unexpectedly, the shell restarts it with `2s → 5s → 10s` backoff. After three failed attempts it stops retrying, shows a native notification, and offers **Restart now** or **Quit**. The tray always exposes **Restart backend**, which resets the attempt counter and respawns the sidecar; the window receives `backend-stopped`, `backend-restarting`, and `backend-restarted` events so the console can show a banner.
+
+### Tray, notifications, login
+
+- The tray shows backend health, active leases, and pending access requests, with quick links to command center, leases, deployments, **Restart backend**, notification pause, and login-at-start.
+- Native notifications are opt-in (`notifications`), and clicking one focuses the matching route.
+- Launch at login uses `app.setLoginItemSettings` and is mirrored in the tray menu.
+
+### Remote backend and offline shell
+
+Desktop settings support `backendMode: "remote"` with `remoteUrl`. The shell then loads the remote console and never starts a sidecar. If the backend is unreachable, the shell offers an offline read-only page; API and MCP requests are not cached.
+
+### Multiple windows and deep links
+
+`servermind://servers/abc`, `servermind://deployments?release=r1`, and similar links open the matching route. The `servermind` protocol is registered; `servermind:new-window` opens a separate window for parallel contexts.
+
+### Portable mode
+
+Place a file named `portable` next to the executable or pass `--portable`. Data then lives in `ServerMind-data` beside the executable instead of `%APPDATA%`.
+
+### Crash and diagnostics
+
+Crash reporting is off by default. Enabling it starts Electron `crashReporter` with local dumps (no upload). The diagnostics bridge returns versions, data directory, log path, crash dump path, backend URL, settings, and last crash; it never returns tokens.
+
+### Headless server mode
+
+The desktop shell is optional. Run the backend directly for a home server:
+
+```bash
+servermind serve --host 127.0.0.1 --port 47831
+```
+
+Keep it behind a reverse proxy with TLS if it must be reachable off the machine. The loopback bind is the supported default.

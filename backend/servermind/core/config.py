@@ -7,6 +7,7 @@ state accidentally.
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 from dataclasses import dataclass, field
@@ -57,6 +58,7 @@ def default_data_dir() -> Path:
 @dataclass(slots=True)
 class Paths:
     root: Path
+    base_root: Path
     db: Path
     secret_key: Path
     runtime: Path
@@ -66,17 +68,26 @@ class Paths:
     artifacts: Path
     agent_uploads: Path
     backups: Path
+    workspaces: Path
+    archives: Path
+    wal_archive: Path
+    transfers: Path
     frontend_dist: Path | None
     logs: Path
 
     def ensure(self) -> None:
         for directory in (
             self.root,
+            self.base_root,
             self.logs,
             self.keys,
             self.artifacts,
             self.agent_uploads,
             self.backups,
+            self.workspaces,
+            self.archives,
+            self.wal_archive,
+            self.transfers,
             self.db.parent,
         ):
             directory.mkdir(parents=True, exist_ok=True)
@@ -99,6 +110,7 @@ class RuntimeConfig:
     lease_min_ttl: int = 60
     lease_max_ttl: int = 86400
     max_concurrent_commands: int = 64
+    database_url: str | None = None
     extra: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
@@ -128,17 +140,21 @@ class RuntimeConfig:
             lease_min_ttl=_env_int("SERVERMIND_LEASE_MIN_TTL", 60),
             lease_max_ttl=_env_int("SERVERMIND_LEASE_MAX_TTL", 86400),
             max_concurrent_commands=_env_int("SERVERMIND_MAX_CONCURRENT_COMMANDS", 64),
+            database_url=os.environ.get("SERVERMIND_DATABASE_URL") or None,
         )
 
     def paths(self) -> Paths:
-        root = self.data_dir
+        base = self.data_dir
+        root = _active_workspace_root(base)
         static = self.static_dir
         if static is None:
             repo_root = Path(__file__).resolve().parents[3]
             candidate = repo_root / "frontend" / "out"
             static = candidate if candidate.exists() else None
+        workspaces = base / "workspaces"
         return Paths(
             root=root,
+            base_root=base,
             db=root / "servermind.db",
             secret_key=root / "secret.key",
             runtime=root / "runtime.json",
@@ -148,6 +164,34 @@ class RuntimeConfig:
             artifacts=root / "artifacts",
             agent_uploads=root / "agent-uploads",
             backups=root / "backups",
+            workspaces=workspaces,
+            archives=root / "archives",
+            wal_archive=root / "wal-archive",
+            transfers=base / "transfers",
             frontend_dist=static,
             logs=root / "logs",
         )
+
+
+def active_workspace_marker(base: Path) -> Path:
+    return base / "workspaces" / "active.json"
+
+
+def _active_workspace_root(base: Path) -> Path:
+    """DAT-08: resolve the active workspace recorded by the previous run."""
+    marker = active_workspace_marker(base)
+    try:
+        payload = json.loads(marker.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return base
+    raw = str(payload.get("path") or "").strip()
+    if not raw:
+        return base
+    candidate = Path(raw).expanduser()
+    try:
+        resolved = candidate.resolve()
+    except OSError:
+        return base
+    if resolved == base or resolved.is_dir():
+        return resolved
+    return base

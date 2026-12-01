@@ -1,0 +1,53 @@
+{
+  "name": "Reference: inspect and report",
+  "description": "Starter graph: run a command, validate the output, then write a report.",
+  "tags": ["reference", "starter"],
+  "variables": [
+    { "key": "target", "label": "Target", "type": "string", "required": true },
+    { "key": "marker", "label": "Expected marker", "type": "string", "default": "Linux" }
+  ],
+  "nodes": [
+    {
+      "id": "start",
+      "type": "trigger",
+      "data": { "label": "Start" },
+      "position": { "x": 80, "y": 120 }
+    },
+    {
+      "id": "probe",
+      "type": "command",
+      "data": {
+        "label": "Read the kernel",
+        "command": "uname -a",
+        "timeout": 30
+      },
+      "position": { "x": 320, "y": 120 }
+    },
+    {
+      "id": "check",
+      "type": "validation",
+      "data": {
+        "label": "Check marker",
+        "mode": "contains",
+        "expect": "{{marker}}",
+        "on_fail": "stop"
+      },
+      "position": { "x": 560, "y": 120 }
+    },
+    {
+      "id": "report",
+      "type": "file_write",
+      "data": {
+        "label": "Write report",
+        "remote_path": "$HOME/servermind-reference.txt",
+        "content": "Target: {{target}}\nKernel: {{last_output}}\n"
+      },
+      "position": { "x": 800, "y": 120 }
+    }
+  ],
+  "edges": [
+    { "source": "start", "target": "probe" },
+    { "source": "probe", "target": "check" },
+    { "source": "check", "target": "report" }
+  ]
+}

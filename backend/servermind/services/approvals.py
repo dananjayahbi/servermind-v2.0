@@ -15,7 +15,7 @@ from servermind.core.errors import (
     ValidationError,
 )
 from servermind.core.events import EVENT, EventBroker
-from servermind.db.models import Agent, ApprovalRequest
+from servermind.db.models import Agent, ApprovalRequest, ApprovalVote
 from servermind.db.session import session_scope
 from servermind.services.audit import AuditService
 
@@ -47,6 +47,7 @@ class ApprovalService:
             "status": row.status,
             "risk_level": row.risk_level,
             "risk_score": row.risk_score,
+            "required_approvals": row.required_approvals,
             "expires_at": _iso(row.expires_at),
             "created_at": _iso(row.created_at),
             "resolved_at": _iso(row.resolved_at),
@@ -64,6 +65,7 @@ class ApprovalService:
         payload: dict[str, Any] | None = None,
         risk_level: str = "medium",
         risk_score: int = 0,
+        required_approvals: int = 1,
         ttl_seconds: int = DEFAULT_TTL_SECONDS,
         auto_approve: bool = False,
         elicited: bool | None = None,
@@ -101,6 +103,7 @@ class ApprovalService:
                 status=status,
                 risk_level=risk_level,
                 risk_score=max(0, min(int(risk_score), 100)),
+                required_approvals=max(1, min(int(required_approvals), 10)),
                 expires_at=now + timedelta(seconds=ttl),
                 resolved_at=now if status != "PENDING" else None,
                 resolved_by=resolved_by,
@@ -173,6 +176,43 @@ class ApprovalService:
                 row.resolved_at = now
                 data = self._public(row)
             else:
+                if approved and int(row.required_approvals or 1) > 1:
+                    existing = (
+                        db.query(ApprovalVote)
+                        .filter(
+                            ApprovalVote.approval_id == approval_id,
+                            ApprovalVote.voter == actor,
+                        )
+                        .first()
+                    )
+                    if existing is None:
+                        db.add(
+                            ApprovalVote(
+                                approval_id=approval_id,
+                                voter=actor[:120],
+                                decision="APPROVE",
+                                note=(note or "")[:4000] or None,
+                            )
+                        )
+                        db.flush()
+                    votes = (
+                        db.query(ApprovalVote)
+                        .filter(
+                            ApprovalVote.approval_id == approval_id,
+                            ApprovalVote.decision == "APPROVE",
+                        )
+                        .count()
+                    )
+                    if votes < int(row.required_approvals):
+                        row.resolution_note = (
+                            f"{votes}/{row.required_approvals} approvals; waiting for quorum"
+                        )
+                        data = self._public(row)
+                        self.broker.publish(
+                            EVENT["APPROVAL"],
+                            {"action": "vote", "approval": data, "votes": votes},
+                        )
+                        return data
                 row.status = "APPROVED" if approved else "REJECTED"
                 row.resolved_at = now
                 row.resolved_by = actor

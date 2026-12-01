@@ -7,13 +7,25 @@ import {
   Activity,
   BadgeCheck,
   Bot,
+  Brain,
   ChevronLeft,
+  ArrowRightLeft,
+  BookOpen,
+  Boxes,
+  CircleHelp,
+  Code2,
   Command,
+  Database,
   FileText,
+  Filter,
+  FolderOpen,
+  Gauge,
   GitBranch,
+  HeartPulse,
   KeyRound,
   Layers,
   LayoutDashboard,
+  Plug,
   RadioTower,
   Radar,
   Repeat,
@@ -23,9 +35,11 @@ import {
   ShieldAlert,
   ShieldCheck,
   TerminalSquare,
+  Users,
   Waypoints,
 } from "lucide-react";
 import { useAppStore } from "@/lib/store";
+import { translate, type Locale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { useAnalytics, useAccessRequests, useApprovals } from "@/lib/queries";
 import { Badge } from "@/components/ui/badge";
@@ -35,8 +49,13 @@ const groups = [
   {
     label: "Control",
     items: [
+      { href: "/command", label: "Command center", icon: Command },
       { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
       { href: "/servers", label: "Servers", icon: Server },
+      { href: "/files", label: "Files", icon: FolderOpen },
+      { href: "/runbooks", label: "Runbooks", icon: BookOpen },
+      { href: "/compare", label: "Compare", icon: ArrowRightLeft },
+      { href: "/views", label: "Saved views", icon: Filter },
       { href: "/fleet", label: "Fleet", icon: Layers },
       { href: "/sessions", label: "Sessions", icon: RadioTower },
       { href: "/leases", label: "Leases", icon: ShieldCheck },
@@ -52,6 +71,7 @@ const groups = [
       { href: "/workflows", label: "Workflows", icon: GitBranch },
       { href: "/deployments", label: "Deployments", icon: Rocket },
       { href: "/workflows/automation", label: "Automation", icon: Repeat },
+      { href: "/intelligence", label: "Intelligence", icon: Brain },
       { href: "/analytics", label: "Analytics", icon: Activity },
       { href: "/observability", label: "Observability", icon: Radar },
       { href: "/logs", label: "Audit log", icon: FileText },
@@ -61,16 +81,57 @@ const groups = [
     label: "System",
     items: [
       { href: "/connect", label: "MCP setup", icon: Waypoints },
+      { href: "/data", label: "Data", icon: Database },
+      { href: "/developers", label: "Developers", icon: Code2 },
+      { href: "/integrations", label: "Integrations", icon: Plug },
+      { href: "/collaboration", label: "Collaboration", icon: Users },
+      { href: "/scale", label: "Scale", icon: Gauge },
+      { href: "/reliability", label: "Reliability", icon: HeartPulse },
+      { href: "/ecosystem", label: "Ecosystem", icon: Boxes },
+      { href: "/docs", label: "Docs", icon: BookOpen },
+      { href: "/help", label: "Help", icon: CircleHelp },
       { href: "/settings", label: "Settings", icon: Settings },
     ],
   },
 ];
+
+const LABEL_KEYS: Record<string, string> = {
+  Overview: "overview",
+  "Command center": "command",
+  Servers: "servers",
+  Fleet: "fleet",
+  Sessions: "sessions",
+  Leases: "leases",
+  Access: "access",
+  Approvals: "approvals",
+  Agents: "agents",
+  Terminal: "terminal",
+  Workflows: "workflows",
+  Deployments: "deployments",
+  Automation: "automation",
+  Analytics: "analytics",
+  Observability: "observability",
+  Intelligence: "intelligence",
+  "Audit log": "audit",
+  "MCP setup": "mcp",
+  Data: "data",
+  Developers: "developers",
+  Integrations: "integrations",
+  Collaboration: "collaboration",
+  Scale: "scale",
+  Reliability: "reliability",
+  Ecosystem: "ecosystem",
+  Docs: "docs",
+  Help: "help",
+  Settings: "settings",
+};
 
 export function Sidebar({ mobile = false }: { mobile?: boolean }) {
   const pathname = usePathname();
   const collapsed = useAppStore((state) => state.sidebarCollapsed);
   const toggle = useAppStore((state) => state.toggleSidebar);
   const setMobileNavOpen = useAppStore((state) => state.setMobileNavOpen);
+  const locale = useAppStore((state) => state.locale) as Locale;
   const analytics = useAnalytics();
   const access = useAccessRequests("PENDING");
   const approvals = useApprovals("PENDING");
@@ -106,7 +167,7 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
           <div key={group.label}>
             {!isCompact ? (
               <p className="mb-1.5 px-3 text-[9px] font-bold uppercase tracking-[0.2em] text-muted-soft">
-                {group.label}
+                {translate(locale, group.label.toLowerCase(), group.label)}
               </p>
             ) : (
               <div className="mx-auto mb-2 h-px w-6 bg-line" />
@@ -141,7 +202,11 @@ export function Sidebar({ mobile = false }: { mobile?: boolean }) {
                       strokeWidth={active ? 2.4 : 1.9}
                       className={cn("relative z-10 shrink-0", active ? "text-coral" : "text-muted group-hover:text-ink")}
                     />
-                    {!isCompact ? <span className="relative z-10 flex-1">{item.label}</span> : null}
+                    {!isCompact ? (
+                      <span className="relative z-10 flex-1">
+                        {translate(locale, LABEL_KEYS[item.label] ?? item.label.toLowerCase(), item.label)}
+                      </span>
+                    ) : null}
                     {!isCompact && item.badge === "access" && pending > 0 ? (
                       <span className="relative z-10 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-coral px-1 text-[9.5px] font-bold text-white">
                         {pending > 9 ? "9+" : pending}

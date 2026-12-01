@@ -488,7 +488,99 @@ Protect against other local users, malicious web pages targeting loopback, accid
 - Off-peak calendars, canary-first and parallel fleet rollouts, secret rotation, and deployment notifications.
 - Console Deployments workspace and scope-gated MCP deploy tools.
 
-### Phase 4 — Analytics, polish, and hardening
+### Phase 3.6 - Data and persistence (shipped)
+
+- Optional PostgreSQL behind the same repository layer, with SQLite remaining the desktop default.
+- Domain-event outbox with signed delivery, retries, dead-letter replay, and delivery health.
+- WAL-safe backups, integrity verification, staging or active restore, and point-in-time recovery.
+- Per-table retention, compressed cold archives, and restore from archive.
+- Versioned migration history with rollback notes and startup compatibility refusal.
+- Encryption key-ring rotation with resumable in-place re-encryption across every encrypted column.
+- Isolated workspaces, validated import/export bundles, an analytics read replica, and a Data & recovery console workspace.
+
+### Phase 3.7 - Developer platform (shipped)
+
+- Official Python and TypeScript SDKs with typed errors, idempotency keys, agent-key calls, and async support.
+- Expanded CLI for profiles, leases, runs, deploys, logs, doctor, completions, and a local mock SSH/SFTP sandbox.
+- OpenAPI export and generated endpoint maps for both SDKs.
+- Local plugins and `servermind.plugins` entry points that register custom workflow nodes and scoped MCP tools.
+- Signed webhook delivery attempts, retries, dead-letter replay, and a delivery audit trail.
+- GitHub App webhook mapping with repository, branch, and event selectors.
+- Pulumi provider, VS Code extension, published fixtures and contract tests, and reference applications.
+
+### Phase 3.8 - Integrations (shipped)
+
+- One operator-configured provider catalog with encrypted secret references and delivery history.
+- Repository webhooks for GitHub, GitLab, and Bitbucket.
+- Chat, email, push, and incident providers: Slack, Teams, Discord, Telegram, ntfy, generic webhook, PagerDuty, Opsgenie, Home Assistant.
+- Issue creation for Jira and Linear.
+- S3-compatible artifact upload with SigV4 and secret backends for Vault, 1Password, and Bitwarden.
+- Operations bridges: Ansible inventory/playbook, Terraform state inspection, Grafana provisioning, Cloudflare DNS/tunnel, read-only Kubernetes and Proxmox inventory, and Kafka/NATS event publishing.
+- Integrations console with configure, test, send, and activity views.
+
+### Phase 3.9 - Operator experience (shipped)
+
+- Intent-first command center with configurable widgets, heatmaps, release timeline, topology preview, and onboarding.
+- Tiled terminal layouts, remote file browser/editor with diff, runbook runner, and side-by-side comparison.
+- Saved views, global object search, keyboard-first navigation, and a shortcut sheet.
+- Installable PWA shell with an offline fallback, contextual help, and a notification center with acknowledgement.
+- English/Spanish/Arabic UI with RTL, density and motion preferences, three light palettes, accessibility pass, and master-detail split views.
+
+### Phase 3.10 - Desktop distribution (shipped)
+
+- Signed-build pipeline hooks for Windows, macOS, and Linux; unsigned local builds remain explicit.
+- Staged auto-updates with a configurable generic feed and rollout bucket.
+- Tray status and quick actions, native notifications, launch at login, and close-to-tray.
+- Remote backend mode, offline read-only shell, multiple windows, and `servermind://` deep links.
+- Portable data directory beside the executable and opt-in local crash diagnostics.
+- Headless `servermind headless` mode for a home server, loopback-only by default.
+
+### Phase 3.11 - AI-native assistance (shipped)
+
+- Local, deterministic assistance grounded in audit, deployment, workflow, metric, and topology evidence.
+- Natural-language workflow drafts, command explanation, incident triage, anomaly detection, and runbook synthesis.
+- Policy-bound self-healing with suggest, approve, execute, and self_heal levels.
+- Per-server agent memory, semantic search, deploy risk scoring, and change-impact analysis.
+- Release notes, postmortems, chat-ops through MCP, evaluation suites, tool-contract regression checks, and decision traces.
+
+### Phase 3.12 - Collaboration (shipped)
+
+- Comments on runs, releases, incidents, and sessions; shift handoff notes with acknowledgement.
+- Presence heartbeats, scoped expiring share links, and a read-only shared-view page.
+- Quorum approvals with per-operator votes, on-call rotations, and escalation policies.
+- Incident channels linked to runs/deployments, team workspace grants, audit review sign-off, and postmortem templates tied to timelines.
+
+### Phase 3.13 - Scale and performance (shipped)
+
+- Durable background jobs with a configurable worker pool and queue backend abstraction.
+- Connection-pool stats, per-agent admission/backpressure visibility, and fair-scheduling reporting.
+- Bounded output spill-to-disk, TTL response cache, event-bus counters/filters, and stateless gateway metadata.
+- Monthly metric rollups for partitioned reporting and a repeatable concurrency load harness.
+
+### Phase 3.14 - Reliability and operations (shipped)
+
+- Desktop supervisor with backoff restart and a manual tray restart.
+- Boot reconciliation for orphaned jobs, leases, tunnels, and interrupted runs, with checkpoint resume.
+- Per-host circuit breakers, failure-isolated event delivery, and subsystem degradation reporting.
+- Fault-injection chaos harness, safe automated runbooks, and scheduled verified restore drills.
+- Synthetic self-monitoring with bounded history, dependency checks, and SLO error-budget alerts.
+
+### Phase 3.15 - Ecosystem and adoption (shipped)
+
+- Template gallery across workflows, deployment recipes, runbooks, and examples.
+- Guided v1.0 import with validation, redacted preview, and explicit publishing.
+- Loopback demo fleet with automatic cleanup.
+- Searchable in-console docs, walkthroughs, and a checksum-verified community registry.
+- Reference application, benchmark suite with published local results, showcase, and certification checklist.
+
+### Phase 3.16 - Operator learning (shipped)
+
+- A one-directional Help workspace that teaches the whole system from first profile to fleet operations.
+- Thirty-one page-linked lessons with a reason, numbered steps, success checks, and practical cautions.
+- A page-by-page guide for every console workspace and tickable playbooks for common jobs.
+- Per-browser progress with resume, reset, reduced-motion support, and deep links into the documentation set.
+
+### Phase 4 - Analytics, polish, and hardening
 
 - Metrics sampling and analytics charts.
 - Custom skeletons and motion pass.

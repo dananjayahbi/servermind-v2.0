@@ -8,6 +8,20 @@ Local-first SSH control plane for AI agents, with an operator console, universal
 - Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - API reference: [docs/API.md](docs/API.md)
 - MCP integration: [docs/MCP_INTEGRATION.md](docs/MCP_INTEGRATION.md)
+- Developer platform: [docs/DEVELOPER_PLATFORM.md](docs/DEVELOPER_PLATFORM.md)
+- Integrations: [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)
+- AI assistance: [docs/AI.md](docs/AI.md)
+- Collaboration: [docs/COLLABORATION.md](docs/COLLABORATION.md)
+- Scale: [docs/SCALE.md](docs/SCALE.md)
+- Reliability: [docs/RELIABILITY.md](docs/RELIABILITY.md)
+- Ecosystem: [docs/ECOSYSTEM.md](docs/ECOSYSTEM.md)
+- Benchmarks: [docs/BENCHMARKS.md](docs/BENCHMARKS.md)
+- Showcase: [docs/SHOWCASE.md](docs/SHOWCASE.md)
+- Certification: [docs/CERTIFICATION.md](docs/CERTIFICATION.md)
+- Operator experience: [docs/UX.md](docs/UX.md)
+- Help and learning: [docs/HELP.md](docs/HELP.md)
+- Accessibility: [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md)
+- API versioning: [docs/API_VERSIONING.md](docs/API_VERSIONING.md)
 - Security: [docs/SECURITY.md](docs/SECURITY.md)
 - Desktop: [docs/ELECTRON.md](docs/ELECTRON.md)
 - Migration from v1.0: [docs/MIGRATION_V1.md](docs/MIGRATION_V1.md)
@@ -30,6 +44,17 @@ Local-first SSH control plane for AI agents, with an operator console, universal
 - Workflow automation: parallel DAG branches, loops and pool loops, sub-workflows, retries, timeouts, compensation, checkpoints, replay, approvals, pause/resume/step, typed inputs/outputs, runtime secrets, webhook/cron/file triggers, versions, dry runs, snippets, execution diff, and per-run limits.
 - Observability: traces and waterfalls, correlation search, incident timelines, SLO error budgets, anomaly detection, cost attribution, latency histograms, contention dashboards, saved searches, session playback, hash-chained audit with anchors, Prometheus, OTLP, and SIEM export, and capacity forecasting.
 - Deployment and release engineering: native zero-downtime pipelines with immutable signed artifacts, target policies, atomic symlink switches, health-gated promotion and automatic rollback, canary and parallel rollouts, approvals, migration planning, release diffs, drift and parity checks, scheduled windows, signed webhooks, and one-click rollback.
+- Data and persistence: optional PostgreSQL, a signed domain-event outbox with retries and dead-letter replay, verified WAL-safe backups and point-in-time recovery, per-table retention with cold archives, migration history with rollback notes, key-ring rotation, isolated workspaces with portable import/export, and an analytics read replica.
+- Developer platform: Python and TypeScript SDKs, an expanded CLI with shell completions, OpenAPI-generated endpoint maps, local plugins with custom workflow nodes and scoped MCP tools, signed webhook delivery history, a GitHub App integration, a Pulumi provider, a VS Code extension, a mock SSH/SFTP sandbox, and reference applications.
+- Integrations: repo webhooks, chat/email/push/incident notifications, Jira/Linear issues, S3 artifacts, Vault/1Password/Bitwarden secrets, Ansible, Terraform, Grafana, Cloudflare, Kubernetes/Proxmox inventory, and Kafka/NATS event publishing.
+- Operator experience: intent-first command center, configurable widgets, activity heatmaps, release timeline, topology preview, tiled terminals, remote file editor with diff, runbook runner, saved views, global search, keyboard-first navigation, PWA offline shell, onboarding, contextual help, notification center, comparison view, density/motion preferences, light palettes, RTL, and accessibility pass.
+- Help and learning: a one-directional operator path with 31 page-linked lessons, a page-by-page guide for every console workspace, tickable playbooks for real jobs, progress saved per browser, and docs deep links.
+- Desktop distribution: signing hooks, staged auto-updates, tray status and quick actions, native notifications, launch at login, remote backend mode, offline shell, multiple windows, deep links, portable mode, opt-in crash diagnostics, and headless server mode.
+- AI-native assistance: local workflow drafts, command explanations, incident triage, anomaly detection, runbook synthesis, policy-bound self-healing, agent memory, semantic search, deploy risk, change impact, release notes, postmortems, chat-ops, evaluations, contract regression, and decision traces. No external model is called.
+- Collaboration: comments and handoffs, presence, scoped expiring share links, quorum approvals, on-call rotations, incident channels, team workspace grants, audit review sign-off, and postmortem templates.
+- Scale: durable background jobs, worker pool and queue abstraction, admission/backpressure visibility, output spill-to-disk, TTL cache, fair-scheduling reporting, monthly rollups, event-bus counters, stateless gateway metadata, and a concurrency load harness.
+- Reliability: supervised backend restart with backoff, boot reconciliation, checkpoint resume, per-host circuit breakers, failure-isolated events, degradations, chaos injection, safe runbooks, scheduled restore drills, synthetic health, dependency checks, and error-budget alerts.
+- Ecosystem: template gallery, guided v1.0 import with preview, loopback demo fleet, searchable docs, walkthroughs, a checksum-verified community registry, a realistic reference app, a reproducible benchmark suite, a showcase, and an operator certification checklist.
 - Every action is auditable and streamed to the console in real time.
 
 ## Development

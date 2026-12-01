@@ -1,0 +1,10 @@
+{
+  "error": {
+    "code": "NOT_FOUND",
+    "message": "Resource not found",
+    "retryable": false,
+    "category": "input",
+    "remediation": "Check the identifier and try again.",
+    "details": {}
+  }
+}

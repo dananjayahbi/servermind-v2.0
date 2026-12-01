@@ -40,6 +40,9 @@ dev = [
 desktop = [
   "pyinstaller>=6.6,<7.0",
 ]
+postgres = [
+  "psycopg[binary]>=3.2,<4.0",
+]
 
 [project.scripts]
 servermind = "servermind.cli:main"

@@ -20,22 +20,31 @@ from servermind.db.session import init_database, seed_defaults, session_scope
 from servermind.mcp.budget import BudgetManager
 from servermind.mcp.http_server import create_mcp
 from servermind.mcp.operations import AgentOperations
+from servermind.plugins import PluginRegistry
 from servermind.services.access import AccessRequestService
 from servermind.services.agents import AgentService
+from servermind.services.ai import AIService
 from servermind.services.analytics import AnalyticsService
 from servermind.services.approvals import ApprovalService
 from servermind.services.audit import AuditService, set_audit_service
+from servermind.services.collaboration import CollaborationService
 from servermind.services.commands import CommandService
 from servermind.services.connections import ConnectionService
 from servermind.services.context import ContextService
+from servermind.services.data import DataService
 from servermind.services.deployment import DeploymentService
+from servermind.services.ecosystem import EcosystemService
 from servermind.services.federation import PeerDirectory
 from servermind.services.fleet import FleetService
+from servermind.services.github_app import GitHubAppService
 from servermind.services.idempotency import IdempotencyService
+from servermind.services.integrations import IntegrationService
 from servermind.services.leases import LeaseService
 from servermind.services.observability import ObservabilityService
 from servermind.services.profiles import ProfileService
 from servermind.services.published import PublishedService
+from servermind.services.reliability import ReliabilityService
+from servermind.services.scale import ScaleService
 from servermind.services.settings import SettingsService, set_settings_service
 from servermind.services.tunnels import TunnelService
 from servermind.services.uploads import UploadService
@@ -52,6 +61,8 @@ class AppState:
         self.paths = config.paths()
         self.paths.ensure()
         self.started_at = time.time()
+        self._health_cache: dict[str, Any] | None = None
+        self._health_checked_at = 0.0
         self.operator_token = config.operator_token or generate_operator_token()
         self.broker = EventBroker()
         self.box = SecretBox(self.paths.secret_key)
@@ -132,6 +143,15 @@ class AppState:
         self.federation = PeerDirectory(self.paths.root / "peers.json")
         self.runtime.add_state_listener(self._on_connection_state)
         self.analytics = AnalyticsService()
+        self.data = DataService(
+            paths=self.paths,
+            settings=self.settings,
+            box=self.box,
+            audit=self.audit,
+            broker=self.broker,
+            analytics=self.analytics,
+        )
+        self.data.attach_analytics(self.analytics)
         self.connections = ConnectionService(
             runtime=self.runtime,
             profiles=self.profiles,
@@ -159,6 +179,22 @@ class AppState:
             box=self.box,
         )
         self.workflow_engine.pool_resolver = self._workflow_pool_members
+        self.github = GitHubAppService(
+            settings=self.settings,
+            workflows=self.workflows,
+            events=self.data.events,
+            audit=self.audit,
+            broker=self.broker,
+        )
+        self.integrations = IntegrationService(
+            settings=self.settings,
+            workflows=self.workflows,
+            profiles=self.profiles,
+            published=self.published,
+            audit=self.audit,
+            broker=self.broker,
+        )
+        self.workflows.external_secret_resolver = self.integrations.resolve_secret
         self.observability = ObservabilityService(
             settings=self.settings,
             broker=self.broker,
@@ -182,13 +218,65 @@ class AppState:
             observability=self.observability,
         )
         self.workflow_engine.deployments = self.deployments
+        self.ai = AIService(
+            settings=self.settings,
+            audit=self.audit,
+            fleet=self.fleet,
+            deployments=self.deployments,
+            workflows=self.workflows,
+            published=self.published,
+            broker=self.broker,
+        )
+        self.collaboration = CollaborationService(
+            audit=self.audit, broker=self.broker, ai=self.ai
+        )
+        self.scale = ScaleService(
+            paths=self.paths,
+            settings=self.settings,
+            audit=self.audit,
+            broker=self.broker,
+            workflows=self.workflows,
+            deployments=self.deployments,
+            backups=self.data.backups,
+            runtime=self.runtime,
+            leases=self.leases,
+        )
+        self.scale.budget = self.budget
+        self.reliability = ReliabilityService(
+            paths=self.paths,
+            settings=self.settings,
+            audit=self.audit,
+            broker=self.broker,
+            backups=self.data.backups,
+            workflows=self.workflows,
+            observability=self.observability,
+            scale=self.scale,
+            runtime=self.runtime,
+        )
+        self.commands.reliability = self.reliability
+        self.plugins = PluginRegistry(self)
+        self.plugins.load()
+        self.ecosystem = EcosystemService(
+            paths=self.paths,
+            settings=self.settings,
+            audit=self.audit,
+            broker=self.broker,
+            profiles=self.profiles,
+            published=self.published,
+            workflows=self.workflows,
+            fleet=self.fleet,
+            deployments=self.deployments,
+            plugins=self.plugins,
+        )
         self.mcp, self.mcp_app = create_mcp(self)
         self._sweep_task: asyncio.Task | None = None
+        self._usage_task: asyncio.Task | None = None
         self._housekeeping_task: asyncio.Task | None = None
         self._fleet_task: asyncio.Task | None = None
         self._workflow_task: asyncio.Task | None = None
         self._observability_task: asyncio.Task | None = None
         self._deployment_task: asyncio.Task | None = None
+        self._data_task: asyncio.Task | None = None
 
     # ------------------------------------------------------------------
     # Factories
@@ -259,6 +347,7 @@ class AppState:
             workflows=self.workflows,
             observability=self.observability,
             deployments=self.deployments,
+            ai=self.ai,
         )
 
     # ------------------------------------------------------------------
@@ -274,15 +363,20 @@ class AppState:
         self.broker.bind_loop(asyncio.get_running_loop())
         self.audit.start()
         self.observability.start()
+        self.scale.start()
         self._write_runtime()
         await asyncio.to_thread(self.published.reconcile_startup)
         await asyncio.to_thread(self.leases.reconcile_startup)
         await asyncio.to_thread(self.tunnels.reconcile_startup)
         await asyncio.to_thread(self.workflows.reconcile_startup)
+        await asyncio.to_thread(self.reliability.startup_reconcile)
+        await asyncio.to_thread(self.ecosystem.startup_cleanup)
+        self.reliability.start()
         await asyncio.to_thread(self.fleet.ensure_defaults)
         await asyncio.to_thread(self.workflows.ensure_defaults)
         await asyncio.to_thread(self.observability.ensure_defaults)
         await asyncio.to_thread(self.deployments.ensure_defaults)
+        await asyncio.to_thread(self.data.ensure_defaults)
         self._sweep_task = asyncio.create_task(self._lease_sweeper(), name="sm-lease-sweeper")
         self._housekeeping_task = asyncio.create_task(self._housekeeping(), name="sm-housekeeping")
         self._fleet_task = asyncio.create_task(self._fleet_sweeper(), name="sm-fleet-sweeper")
@@ -292,6 +386,12 @@ class AppState:
         )
         self._deployment_task = asyncio.create_task(
             self._deployment_sweeper(), name="sm-deployment-sweeper"
+        )
+        self._data_task = asyncio.create_task(
+            self._data_sweeper(), name="sm-data-sweeper"
+        )
+        self._usage_task = asyncio.create_task(
+            self._usage_sweeper(), name="sm-usage-sweeper"
         )
         self.audit.emit(
             category="SYSTEM",
@@ -310,6 +410,8 @@ class AppState:
             self._workflow_task,
             self._observability_task,
             self._deployment_task,
+            self._data_task,
+            self._usage_task,
         )
         for task in tasks:
             if task:
@@ -321,6 +423,12 @@ class AppState:
                 except (asyncio.CancelledError, Exception):
                     pass
         await self.workflow_engine.shutdown()
+        self.reliability.stop()
+        try:
+            self.agents.flush_usage()
+        except Exception:
+            pass
+        self.scale.stop()
         self.tunnels.shutdown()
         self.observability.stop()
         self.runtime.shutdown()
@@ -437,6 +545,29 @@ class AppState:
                 logger.exception("Deployment sweeper failed")
             await asyncio.sleep(30)
 
+    async def _data_sweeper(self) -> None:
+        """Deliver outbox events and run due backups, WAL, and retention."""
+        while True:
+            await asyncio.sleep(60)
+            try:
+                summary = await asyncio.to_thread(self.data.sweep)
+                if any(summary.values()):
+                    logger.info("Data sweep: %s", summary)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("Data sweeper failed")
+
+    async def _usage_sweeper(self) -> None:
+        while True:
+            await asyncio.sleep(5)
+            try:
+                await asyncio.to_thread(self.agents.flush_usage)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.debug("Agent usage flush failed", exc_info=True)
+
     async def _housekeeping(self) -> None:
         while True:
             await asyncio.sleep(3600)
@@ -457,23 +588,36 @@ class AppState:
             except Exception:
                 logger.exception("Housekeeping failed")
 
-    def health(self) -> dict[str, Any]:
+    def health(self, *, deep: bool = False) -> dict[str, Any]:
+        now = time.time()
+        cached = self._health_cache
+        if (
+            not deep
+            and cached is not None
+            and now - self._health_checked_at < 1.0
+        ):
+            payload = dict(cached)
+            payload["uptime_sec"] = round(now - self.started_at, 2)
+            return payload
         try:
             with session_scope() as db:
                 db.execute(__import__("sqlalchemy").text("SELECT 1"))
             database_ok = True
         except Exception:
             database_ok = False
-        return {
+        payload = {
             "status": "ok" if database_ok else "degraded",
             "version": __version__,
-            "uptime_sec": round(time.time() - self.started_at, 2),
+            "uptime_sec": round(now - self.started_at, 2),
             "database": database_ok,
             "connections": self.runtime.count_by_state(),
             "events_subscribers": self.broker.subscriber_count(),
             "data_dir": str(self.paths.root),
             "mcp_enabled": self.config.mcp_enabled,
         }
+        self._health_cache = payload
+        self._health_checked_at = now
+        return payload
 
 
 def _purge_workflow_executions(days: int) -> int:

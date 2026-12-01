@@ -39,6 +39,7 @@ from servermind.services.settings import SettingsService
 from servermind.services.uploads import UploadService
 from servermind.ssh.runtime import SSHRuntime
 from servermind.ssh.types import CommandRequest
+from servermind.workflows.nodes import WorkflowNodeContext, get_workflow_node
 
 logger = logging.getLogger(__name__)
 
@@ -1158,6 +1159,33 @@ class WorkflowEngine:
                 variables=variables,
                 dry_run=dry_run,
             )
+        custom = get_workflow_node(node_type)
+        if custom is not None:
+            if dry_run:
+                return _mocked(
+                    f"Would run custom node '{custom.label}'",
+                    f"custom {node_type}",
+                )
+            context = WorkflowNodeContext(
+                engine=self,
+                node=node,
+                execution_id=execution_id,
+                connection_id=connection_id,
+                variables=variables,
+                completed=completed,
+                logs=logs,
+                dry_run=dry_run,
+                plugin=custom.plugin,
+            )
+            result = custom.handler(context, data)
+            if hasattr(result, "__await__"):
+                result = await result  # type: ignore[misc]
+            if not isinstance(result, dict):
+                raise RuntimeError(f"Custom node '{node_type}' returned a non-object result")
+            result.setdefault("status", "success")
+            result.setdefault("exit_code", 0)
+            result.setdefault("output", "")
+            return result
         return {
             "status": "skipped",
             "output": f"Unsupported node type: {node_type}",

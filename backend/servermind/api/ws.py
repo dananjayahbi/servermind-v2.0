@@ -47,10 +47,28 @@ async def event_stream(websocket: WebSocket) -> None:
                 .isoformat(),
             }
         )
+        batch_enabled = websocket.query_params.get("batch") in {"1", "true", "yes"}
+        batch_ms = max(0, min(5000, int(state.settings.get("event_batch_ms", 50))))
         while True:
             try:
                 event = await asyncio.wait_for(queue.get(), timeout=20)
-                await websocket.send_text(json.dumps(event.to_dict(), default=str))
+                if not batch_enabled:
+                    await websocket.send_text(json.dumps(event.to_dict(), default=str))
+                    continue
+                events = [event.to_dict()]
+                deadline = asyncio.get_running_loop().time() + (batch_ms / 1000)
+                while len(events) < 20:
+                    remaining = deadline - asyncio.get_running_loop().time()
+                    if remaining <= 0:
+                        break
+                    try:
+                        next_event = await asyncio.wait_for(queue.get(), timeout=remaining)
+                    except TimeoutError:
+                        break
+                    events.append(next_event.to_dict())
+                await websocket.send_text(
+                    json.dumps({"type": "batch", "payload": {"events": events}}, default=str)
+                )
             except TimeoutError:
                 await websocket.send_json({"type": "ping", "payload": {}})
     except WebSocketDisconnect:

@@ -1,0 +1,47 @@
+{
+  "name": "Reference web release",
+  "description": "Deploy the storefront web app, verify health, and notify on completion.",
+  "tags": ["reference", "deploy"],
+  "variables": [
+    { "key": "target", "label": "Deployment target", "default": "web-1", "required": true },
+    { "key": "source_dir", "label": "Local source", "default": "C:/src/storefront", "required": true }
+  ],
+  "nodes": [
+    {
+      "id": "trigger",
+      "type": "trigger",
+      "position": { "x": 80, "y": 200 },
+      "data": { "label": "Release" }
+    },
+    {
+      "id": "preflight",
+      "type": "preflight",
+      "position": { "x": 300, "y": 200 },
+      "data": { "reversible_migrations": true }
+    },
+    {
+      "id": "build",
+      "type": "build",
+      "position": { "x": 520, "y": 200 },
+      "data": { "command": "npm ci && npm run build" }
+    },
+    {
+      "id": "deploy",
+      "type": "deploy_release",
+      "position": { "x": 740, "y": 200 },
+      "data": { "stack": "nextjs", "health_command": "curl -fsS http://127.0.0.1:3000/api/health" }
+    },
+    {
+      "id": "notify",
+      "type": "notify",
+      "position": { "x": 960, "y": 200 },
+      "data": { "channel": "webhook" }
+    }
+  ],
+  "edges": [
+    { "id": "e1", "source": "trigger", "target": "preflight" },
+    { "id": "e2", "source": "preflight", "target": "build" },
+    { "id": "e3", "source": "build", "target": "deploy" },
+    { "id": "e4", "source": "deploy", "target": "notify" }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "name": "web-1",
+  "published_server_alias": "web-1",
+  "stack": "nextjs",
+  "source_dir": "C:/src/storefront",
+  "app_root": "/srv/storefront",
+  "service_name": "storefront",
+  "build_command": "npm ci && npm run build",
+  "build_output_dir": ".next/standalone",
+  "health_command": "curl -fsS http://127.0.0.1:3000/api/health",
+  "smoke_checks": [
+    "curl -fsS http://127.0.0.1:3000/api/health"
+  ],
+  "reload_command": "systemctl reload-or-restart {{service}}",
+  "migrations_reversible": true,
+  "channels": ["stable", "preview"]
+}

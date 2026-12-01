@@ -202,4 +202,4 @@ def test_v1_database_upgrade_adds_agent_and_tunnel_columns(tmp_path: Path):
         "mode",
         "limits",
     } <= execution_columns
-    assert version == 7
+    assert version == 13

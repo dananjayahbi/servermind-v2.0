@@ -29,11 +29,25 @@ def _iso(value: datetime | None) -> str | None:
 
 
 class AnalyticsService:
+    def __init__(self, read_scope: Any | None = None) -> None:
+        # DAT-10: analytics can read from a replica without touching writes.
+        self.read_scope = read_scope or session_scope
+
+    @staticmethod
+    def _bucket(db: Any, column: Any, unit: str) -> Any:
+        dialect = getattr(getattr(db, "bind", None), "dialect", None)
+        name = getattr(dialect, "name", "sqlite")
+        if name == "postgresql":
+            pattern = 'YYYY-MM-DD"T"HH24:00' if unit == "hour" else "YYYY-MM-DD"
+            return func.to_char(column, pattern)
+        pattern = "%Y-%m-%dT%H:00" if unit == "hour" else "%Y-%m-%d"
+        return func.strftime(pattern, column)
+
     def summary(self) -> dict[str, Any]:
         now = datetime.now(UTC)
         since_24h = now - timedelta(hours=24)
         since_7d = now - timedelta(days=7)
-        with session_scope() as db:
+        with self.read_scope() as db:
             published_total = db.query(PublishedServer).count()
             available = (
                 db.query(PublishedServer).filter(PublishedServer.status == "AVAILABLE").count()
@@ -95,7 +109,7 @@ class AnalyticsService:
 
             hourly_rows = (
                 db.query(
-                    func.strftime("%Y-%m-%dT%H:00", CommandRecord.created_at).label("bucket"),
+                    self._bucket(db, CommandRecord.created_at, "hour").label("bucket"),
                     func.count(CommandRecord.id),
                     func.sum(case((CommandRecord.exit_code == 0, 1), else_=0)),
                     func.sum(case((CommandRecord.exit_code != 0, 1), else_=0)),
@@ -108,7 +122,7 @@ class AnalyticsService:
 
             daily_rows = (
                 db.query(
-                    func.strftime("%Y-%m-%d", CommandRecord.created_at).label("bucket"),
+                    self._bucket(db, CommandRecord.created_at, "day").label("bucket"),
                     func.count(CommandRecord.id),
                 )
                 .filter(CommandRecord.created_at >= since_7d)
@@ -192,7 +206,7 @@ class AnalyticsService:
         self, published_server_id: str, *, hours: int = 6
     ) -> list[dict[str, Any]]:
         since = datetime.now(UTC) - timedelta(hours=max(1, min(hours, 168)))
-        with session_scope() as db:
+        with self.read_scope() as db:
             rows = (
                 db.query(ServerMetric)
                 .filter(

@@ -6,6 +6,28 @@ import type {
   AccessRequest,
   AddressChange,
   Agent,
+  AIDecision,
+  AIOverview,
+  ApiVersionInfo,
+  BackgroundJob,
+  ScaleOverview,
+  ReliabilityRunbook,
+  ReliabilityStatus,
+  BenchmarkResult,
+  Certification,
+  DemoStatus,
+  DocEntry,
+  DocPage,
+  EcosystemOverview,
+  EcosystemTemplate,
+  RegistryEntry,
+  V1ImportPreview,
+  Walkthrough,
+  GitHubStatus,
+  IntegrationDelivery,
+  IntegrationInfo,
+  PluginStatus,
+  WebhookDelivery,
   AgentMeta,
   AnalyticsSummary,
   AlertDelivery,
@@ -18,7 +40,22 @@ import type {
   ContentionReport,
   CorrelationResult,
   CostAttribution,
+  DataBackup,
+  DataOverview,
+  DataTableStat,
+  DataTransfer,
   DecommissionJob,
+  DomainEvent,
+  EventSubscription,
+  KeyStatus,
+  MigrationInfo,
+  OutboxStats,
+  ReplicaStatus,
+  RetentionPolicy,
+  RetentionRun,
+  ArchiveBundle,
+  WalArchive,
+  Workspace,
   DeploymentApproval,
   DeploymentChannel,
   DeploymentLock,
@@ -165,6 +202,43 @@ export const qk = {
   deploymentRollouts: ["deployments", "rollouts"] as const,
   deploymentRollout: (id: string) => ["deployments", "rollouts", id] as const,
   deploymentWebhooks: ["deployments", "webhooks"] as const,
+  dataOverview: ["data", "overview"] as const,
+  dataBackups: ["data", "backups"] as const,
+  dataWal: ["data", "wal"] as const,
+  dataRetention: ["data", "retention"] as const,
+  dataRetentionRuns: ["data", "retention", "runs"] as const,
+  dataArchives: ["data", "archives"] as const,
+  dataEvents: (status?: string) => ["data", "events", status ?? "all"] as const,
+  dataEventStats: ["data", "events", "stats"] as const,
+  dataSubscriptions: ["data", "subscriptions"] as const,
+  dataKeys: ["data", "keys"] as const,
+  dataWorkspaces: ["data", "workspaces"] as const,
+  dataTransfers: ["data", "transfers"] as const,
+  dataReplica: ["data", "replica"] as const,
+  dataMigrations: ["data", "migrations"] as const,
+  dataTables: ["data", "tables"] as const,
+  apiVersion: ["developer", "version"] as const,
+  plugins: ["developer", "plugins"] as const,
+  githubStatus: ["developer", "github"] as const,
+  webhookDeliveries: (status?: string) => ["developer", "deliveries", status ?? "all"] as const,
+  scaleOverview: ["scale", "overview"] as const,
+  scaleJobs: (status?: string) => ["scale", "jobs", status ?? "all"] as const,
+  reliabilityStatus: ["reliability", "status"] as const,
+  reliabilityRunbooks: ["reliability", "runbooks"] as const,
+  ecosystemOverview: ["ecosystem", "overview"] as const,
+  ecosystemTemplates: (kind?: string) => ["ecosystem", "templates", kind ?? "all"] as const,
+  ecosystemDemo: ["ecosystem", "demo"] as const,
+  ecosystemRegistry: ["ecosystem", "registry"] as const,
+  ecosystemWalkthroughs: ["ecosystem", "walkthroughs"] as const,
+  ecosystemCertification: ["ecosystem", "certification"] as const,
+  ecosystemBenchmarks: ["ecosystem", "benchmarks"] as const,
+  docsIndex: ["docs", "index"] as const,
+  docSearch: (query: string) => ["docs", "search", query] as const,
+  docPage: (slug: string) => ["docs", "page", slug] as const,
+  aiOverview: ["ai", "overview"] as const,
+  aiDecisions: (kind?: string) => ["ai", "decisions", kind ?? "all"] as const,
+  integrations: ["integrations", "catalog"] as const,
+  integrationDeliveries: (id?: string) => ["integrations", "deliveries", id ?? "all"] as const,
 };
 
 export function useHealth() {
@@ -911,5 +985,319 @@ export function useDeploymentWebhooks() {
   return useQuery({
     queryKey: qk.deploymentWebhooks,
     queryFn: () => apiGet<DeploymentWebhook[]>("/api/v1/deployments/webhooks"),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Data platform (DAT-01..DAT-12)
+// ---------------------------------------------------------------------------
+
+export function useDataOverview() {
+  return useQuery({
+    queryKey: qk.dataOverview,
+    queryFn: () => apiGet<DataOverview>("/api/v1/data/overview"),
+    refetchInterval: 20000,
+  });
+}
+
+export function useDataBackups() {
+  return useQuery({
+    queryKey: qk.dataBackups,
+    queryFn: () => apiGet<DataBackup[]>("/api/v1/data/backups?limit=100"),
+    refetchInterval: 15000,
+  });
+}
+
+export function useWalArchives() {
+  return useQuery({
+    queryKey: qk.dataWal,
+    queryFn: () => apiGet<WalArchive[]>("/api/v1/data/wal?limit=100"),
+    refetchInterval: 15000,
+  });
+}
+
+export function useRetentionPolicies() {
+  return useQuery({
+    queryKey: qk.dataRetention,
+    queryFn: () => apiGet<RetentionPolicy[]>("/api/v1/data/retention"),
+  });
+}
+
+export function useRetentionRuns() {
+  return useQuery({
+    queryKey: qk.dataRetentionRuns,
+    queryFn: () => apiGet<RetentionRun[]>("/api/v1/data/retention/runs?limit=50"),
+    refetchInterval: 20000,
+  });
+}
+
+export function useArchives() {
+  return useQuery({
+    queryKey: qk.dataArchives,
+    queryFn: () => apiGet<ArchiveBundle[]>("/api/v1/data/archives?limit=100"),
+    refetchInterval: 20000,
+  });
+}
+
+export function useDomainEvents(status?: string) {
+  return useQuery({
+    queryKey: qk.dataEvents(status),
+    queryFn: () =>
+      apiGet<DomainEvent[]>(`/api/v1/data/events?limit=100${status ? `&status=${status}` : ""}`),
+    refetchInterval: 10000,
+  });
+}
+
+export function useOutboxStats() {
+  return useQuery({
+    queryKey: qk.dataEventStats,
+    queryFn: () => apiGet<OutboxStats>("/api/v1/data/events/stats"),
+    refetchInterval: 10000,
+  });
+}
+
+export function useEventSubscriptions() {
+  return useQuery({
+    queryKey: qk.dataSubscriptions,
+    queryFn: () => apiGet<EventSubscription[]>("/api/v1/data/subscriptions"),
+  });
+}
+
+export function useKeyStatus() {
+  return useQuery({
+    queryKey: qk.dataKeys,
+    queryFn: () => apiGet<KeyStatus>("/api/v1/data/keys"),
+    refetchInterval: 30000,
+  });
+}
+
+export function useWorkspaces() {
+  return useQuery({
+    queryKey: qk.dataWorkspaces,
+    queryFn: () => apiGet<Workspace[]>("/api/v1/data/workspaces"),
+    refetchInterval: 15000,
+  });
+}
+
+export function useDataTransfers() {
+  return useQuery({
+    queryKey: qk.dataTransfers,
+    queryFn: () => apiGet<DataTransfer[]>("/api/v1/data/transfers?limit=100"),
+    refetchInterval: 20000,
+  });
+}
+
+export function useReplicaStatus() {
+  return useQuery({
+    queryKey: qk.dataReplica,
+    queryFn: () => apiGet<ReplicaStatus>("/api/v1/data/replica"),
+    refetchInterval: 20000,
+  });
+}
+
+export function useMigrations() {
+  return useQuery({
+    queryKey: qk.dataMigrations,
+    queryFn: () => apiGet<MigrationInfo>("/api/v1/data/migrations"),
+  });
+}
+
+export function useDataTables() {
+  return useQuery({
+    queryKey: qk.dataTables,
+    queryFn: () => apiGet<DataTableStat[]>("/api/v1/data/tables"),
+    refetchInterval: 30000,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Developer platform (DEV-01..DEV-16)
+// ---------------------------------------------------------------------------
+
+export function useApiVersion() {
+  return useQuery({
+    queryKey: qk.apiVersion,
+    queryFn: () => apiGet<ApiVersionInfo>("/api/v1/version"),
+    staleTime: 60000,
+  });
+}
+
+export function usePlugins() {
+  return useQuery({
+    queryKey: qk.plugins,
+    queryFn: () => apiGet<PluginStatus>("/api/v1/plugins"),
+    refetchInterval: 30000,
+  });
+}
+
+export function useGitHubStatus() {
+  return useQuery({
+    queryKey: qk.githubStatus,
+    queryFn: () => apiGet<GitHubStatus>("/api/v1/integrations/github"),
+    refetchInterval: 30000,
+  });
+}
+
+export function useReliabilityStatus() {
+  return useQuery({
+    queryKey: qk.reliabilityStatus,
+    queryFn: () => apiGet<ReliabilityStatus>("/api/v1/reliability/status"),
+    refetchInterval: 20000,
+  });
+}
+
+export function useReliabilityRunbooks() {
+  return useQuery({
+    queryKey: qk.reliabilityRunbooks,
+    queryFn: () => apiGet<ReliabilityRunbook[]>("/api/v1/reliability/runbooks"),
+    staleTime: 60000,
+  });
+}
+
+export function useEcosystemOverview() {
+  return useQuery({
+    queryKey: qk.ecosystemOverview,
+    queryFn: () => apiGet<EcosystemOverview>("/api/v1/ecosystem/overview"),
+    refetchInterval: 30000,
+  });
+}
+
+export function useEcosystemTemplates(kind?: string) {
+  return useQuery({
+    queryKey: qk.ecosystemTemplates(kind),
+    queryFn: () =>
+      apiGet<EcosystemTemplate[]>(`/api/v1/ecosystem/templates${kind ? `?kind=${kind}` : ""}`),
+    staleTime: 60000,
+  });
+}
+
+export function useDemoStatus() {
+  return useQuery({
+    queryKey: qk.ecosystemDemo,
+    queryFn: () => apiGet<DemoStatus>("/api/v1/ecosystem/demo"),
+    refetchInterval: 15000,
+  });
+}
+
+export function useEcosystemRegistry() {
+  return useQuery({
+    queryKey: qk.ecosystemRegistry,
+    queryFn: () => apiGet<RegistryEntry[]>("/api/v1/ecosystem/registry"),
+    staleTime: 30000,
+  });
+}
+
+export function useWalkthroughs() {
+  return useQuery({
+    queryKey: qk.ecosystemWalkthroughs,
+    queryFn: () => apiGet<Walkthrough[]>("/api/v1/ecosystem/walkthroughs"),
+    staleTime: 60000,
+  });
+}
+
+export function useCertification() {
+  return useQuery({
+    queryKey: qk.ecosystemCertification,
+    queryFn: () => apiGet<Certification>("/api/v1/ecosystem/certification"),
+    staleTime: 300000,
+  });
+}
+
+export function useBenchmarks() {
+  return useQuery({
+    queryKey: qk.ecosystemBenchmarks,
+    queryFn: () => apiGet<BenchmarkResult>("/api/v1/ecosystem/benchmarks"),
+    staleTime: 60000,
+  });
+}
+
+export function useDocsIndex() {
+  return useQuery({
+    queryKey: qk.docsIndex,
+    queryFn: () => apiGet<DocEntry[]>("/api/v1/ecosystem/docs"),
+    staleTime: 120000,
+  });
+}
+
+export function useDocSearch(query: string) {
+  return useQuery({
+    queryKey: qk.docSearch(query),
+    queryFn: () =>
+      apiGet<Array<{ slug: string; title: string; score: number; snippet: string }>>(
+        `/api/v1/ecosystem/docs/search?q=${encodeURIComponent(query)}`,
+      ),
+    enabled: query.trim().length > 0,
+  });
+}
+
+export function useDocPage(slug: string | null) {
+  return useQuery({
+    queryKey: qk.docPage(slug ?? ""),
+    queryFn: () => apiGet<DocPage>(`/api/v1/ecosystem/docs/${encodeURIComponent(slug ?? "")}`),
+    enabled: Boolean(slug),
+  });
+}
+
+export function useScaleOverview() {
+  return useQuery({
+    queryKey: qk.scaleOverview,
+    queryFn: () => apiGet<ScaleOverview>("/api/v1/scale/overview"),
+    refetchInterval: 15000,
+  });
+}
+
+export function useScaleJobs(status?: string) {
+  return useQuery({
+    queryKey: qk.scaleJobs(status),
+    queryFn: () =>
+      apiGet<BackgroundJob[]>(`/api/v1/scale/jobs?limit=100${status ? `&status=${status}` : ""}`),
+    refetchInterval: 10000,
+  });
+}
+
+export function useAIOverview() {
+  return useQuery({
+    queryKey: qk.aiOverview,
+    queryFn: () => apiGet<AIOverview>("/api/v1/ai/overview"),
+    refetchInterval: 30000,
+  });
+}
+
+export function useAIDecisions(kind?: string) {
+  return useQuery({
+    queryKey: qk.aiDecisions(kind),
+    queryFn: () =>
+      apiGet<AIDecision[]>(`/api/v1/ai/decisions?limit=100${kind ? `&kind=${kind}` : ""}`),
+    refetchInterval: 20000,
+  });
+}
+
+export function useIntegrations() {
+  return useQuery({
+    queryKey: qk.integrations,
+    queryFn: () => apiGet<IntegrationInfo[]>("/api/v1/integrations"),
+    refetchInterval: 20000,
+  });
+}
+
+export function useIntegrationDeliveries(integrationId?: string) {
+  return useQuery({
+    queryKey: qk.integrationDeliveries(integrationId),
+    queryFn: () =>
+      apiGet<IntegrationDelivery[]>(
+        `/api/v1/integrations/deliveries?limit=100${integrationId ? `&integration_id=${integrationId}` : ""}`,
+      ),
+    refetchInterval: 15000,
+  });
+}
+
+export function useWebhookDeliveries(status?: string) {
+  return useQuery({
+    queryKey: qk.webhookDeliveries(status),
+    queryFn: () =>
+      apiGet<WebhookDelivery[]>(
+        `/api/v1/data/deliveries?limit=100${status ? `&status=${status}` : ""}`,
+      ),
+    refetchInterval: 15000,
   });
 }

@@ -322,6 +322,224 @@ Environment guards apply to agent mutations on `prod` by default. Discovery alwa
 | DELETE | `/deployments/webhooks/{id}` | Remove a webhook |
 | POST | `/deployments/webhooks/{name}/receive` | HMAC-verified inbound trigger |
 
+## Data and persistence
+
+All data routes require the operator token.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/v1/data/overview` | Database, schema, backups, WAL, outbox, workspaces, replica |
+| GET | `/api/v1/data/database` | Active dialect, driver, redacted URL, pool |
+| GET | `/api/v1/data/compatibility` | Startup compatibility decision |
+| GET | `/api/v1/data/migrations` | Applied history, pending versions, rollback notes |
+| GET | `/api/v1/data/tables` | Row counts per table |
+| POST | `/api/v1/data/vacuum` | Compact a SQLite database |
+| GET | `/api/v1/data/backups` | Backup records and verification results |
+| POST | `/api/v1/data/backups` | Create and optionally verify a backup |
+| GET | `/api/v1/data/backups/{id}/download` | Download the backup file |
+| POST | `/api/v1/data/backups/{id}/verify` | Re-run checksum and integrity verification |
+| POST | `/api/v1/data/backups/{id}/restore` | Stage or activate a verified restore |
+| DELETE | `/api/v1/data/backups/{id}` | Delete a backup and its file |
+| GET | `/api/v1/data/wal` | WAL bases and recovery points |
+| POST | `/api/v1/data/wal/archive` | Capture a base snapshot and WAL frame |
+| POST | `/api/v1/data/wal/restore` | Reconstruct a database at an ISO timestamp |
+| GET | `/api/v1/data/retention` | Per-table policies with current row counts |
+| PUT | `/api/v1/data/retention/{table}` | Update days, max rows, archive-first, enabled |
+| POST | `/api/v1/data/retention/run` | Preview or apply retention |
+| GET | `/api/v1/data/retention/runs` | Retention run history |
+| GET | `/api/v1/data/archives` | Cold archive manifests |
+| POST | `/api/v1/data/archives` | Archive rows before a timestamp |
+| POST | `/api/v1/data/archives/{id}/restore` | Restore archived rows |
+| POST | `/api/v1/data/archives/prune` | Remove old archive bundles |
+| GET | `/api/v1/data/events` | Domain outbox entries |
+| GET | `/api/v1/data/events/stats` | Pending, failed, delivered, dead, and top types |
+| POST | `/api/v1/data/events` | Append an idempotent domain event |
+| POST | `/api/v1/data/events/dispatch` | Deliver pending events now |
+| POST | `/api/v1/data/events/replay` | Reset events for at-least-once replay |
+| POST | `/api/v1/data/events/{id}/retry` | Retry one event |
+| GET/POST | `/api/v1/data/subscriptions` | List or create HMAC-signed webhooks |
+| PUT/DELETE | `/api/v1/data/subscriptions/{id}` | Update or remove a subscription |
+| GET | `/api/v1/data/keys` | Key ring, rotation jobs, decryptability |
+| GET | `/api/v1/data/keys/verify` | Verify every encrypted value |
+| POST | `/api/v1/data/keys/rotate` | Rotate and re-encrypt in place |
+| GET/POST | `/api/v1/data/workspaces` | List or create isolated workspaces |
+| PUT | `/api/v1/data/workspaces/{id}` | Rename or describe a workspace |
+| POST | `/api/v1/data/workspaces/{id}/activate` | Queue a workspace for the next start |
+| DELETE | `/api/v1/data/workspaces/{id}` | Remove a registry entry or its files |
+| POST | `/api/v1/data/workspaces/{id}/export` | Write a portable workspace bundle |
+| POST | `/api/v1/data/workspaces/import` | Import a bundle as a new workspace |
+| GET | `/api/v1/data/transfers` | Export and import artifacts |
+| GET | `/api/v1/data/transfers/{id}/download` | Download a transfer bundle |
+| GET | `/api/v1/data/replica` | Analytics replica status |
+| POST | `/api/v1/data/replica/refresh` | Rebuild a SQLite replica from the primary |
+| POST | `/api/v1/data/replica/test` | Verify replica connectivity |
+
+Restores require `confirm: true` while `data_require_confirm_restore` is enabled. Workspace activation is recorded immediately but takes effect on the next process start, because a running process cannot safely swap its database and key ring in place.
+
+## Scale and performance
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/v1/scale/overview` | Workers, jobs, cache, admission, connections, events, gateway, partitions |
+| GET | `/api/v1/scale/jobs` | List background jobs |
+| GET | `/api/v1/scale/jobs/{id}` | Job status, result, error |
+| POST | `/api/v1/scale/jobs` | Enqueue a durable job |
+| POST | `/api/v1/scale/cache/clear` | Clear the hot-read cache |
+| GET | `/api/v1/scale/events` | Broker delivered/dropped counters and filters |
+| GET | `/api/v1/scale/connections` | SSH connection pool stats |
+| GET | `/api/v1/scale/gateway` | Stateless gateway instance metadata |
+| GET | `/api/v1/scale/fairness` | Waiting counts per agent |
+| GET | `/api/v1/scale/admission` | Admission and budget counters |
+| GET | `/api/v1/scale/partitions` | Monthly rollups |
+| POST | `/api/v1/scale/partitions/rollup` | Build monthly rollups |
+| GET | `/api/v1/scale/outputs` | Stored output index |
+| GET | `/api/v1/scale/outputs/{id}` | Stored output body |
+| POST | `/api/v1/scale/load-test` | Bounded concurrency harness |
+
+## Ecosystem and adoption
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/v1/ecosystem/overview` | Counts for templates, docs, registry, demo, walkthroughs, benchmarks |
+| GET | `/api/v1/ecosystem/templates` | Template gallery (`kind`, `q` filters) |
+| POST | `/api/v1/ecosystem/templates/{id}/install` | Install a workflow or runbook template |
+| POST | `/api/v1/ecosystem/import/v1/preview` | Validate a v1.0 config and preview profiles (secrets redacted) |
+| POST | `/api/v1/ecosystem/import/v1` | Create profiles from a v1.0 config, optional publish |
+| GET | `/api/v1/ecosystem/demo` | Demo fleet status |
+| POST | `/api/v1/ecosystem/demo/start` | Start a loopback demo fleet |
+| POST | `/api/v1/ecosystem/demo/stop` | Stop the demo fleet and remove its profiles |
+| GET | `/api/v1/ecosystem/registry` | Community registry entries |
+| POST | `/api/v1/ecosystem/registry` | Register a template or plugin |
+| DELETE | `/api/v1/ecosystem/registry/{id}` | Remove a local registry entry |
+| POST | `/api/v1/ecosystem/registry/{id}/install` | Install a registry template or plugin |
+| GET | `/api/v1/ecosystem/walkthroughs` | Storyboarded walkthroughs |
+| GET | `/api/v1/ecosystem/walkthroughs/{id}/video` | Optional walkthrough video |
+| GET | `/api/v1/ecosystem/docs` | Documentation index |
+| GET | `/api/v1/ecosystem/docs/search` | Search documentation |
+| GET | `/api/v1/ecosystem/docs/{slug}` | Documentation page |
+| GET | `/api/v1/ecosystem/certification` | Operator certification checklist |
+| GET | `/api/v1/ecosystem/benchmarks` | Latest benchmark result |
+
+## Reliability and operations
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/v1/reliability/status` | Status board: sample, dependencies, breakers, budgets, drills, supervisor |
+| GET | `/api/v1/reliability/dependencies` | Dependency checks on demand |
+| GET | `/api/v1/reliability/history` | Bounded synthetic health history |
+| POST | `/api/v1/reliability/synthetic` | Record a synthetic sample |
+| GET | `/api/v1/reliability/breakers` | List circuit breakers (optionally `?key=`) |
+| POST | `/api/v1/reliability/breakers/reset` | Reset one breaker or all |
+| POST | `/api/v1/reliability/reconcile` | Reconcile jobs, leases, and workflows |
+| POST | `/api/v1/reliability/resume-interrupted` | Resume interrupted workflows from checkpoints |
+| GET | `/api/v1/reliability/runbooks` | Failure signatures and runbook guidance |
+| POST | `/api/v1/reliability/runbooks/{signature}` | Run automated runbook diagnostics |
+| GET | `/api/v1/reliability/chaos` | Chaos scenarios |
+| POST | `/api/v1/reliability/chaos/{id}` | Inject a fault and verify recovery |
+| POST | `/api/v1/reliability/restore-drill` | Restore a backup to a staging copy and verify |
+| DELETE | `/api/v1/reliability/restore-drill/copy` | Remove the staging copy |
+| GET | `/api/v1/reliability/error-budgets` | SLO error budgets and alerts |
+
+## Collaboration
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET/POST | `/api/v1/collaboration/comments` | Comments for one entity |
+| POST | `/api/v1/collaboration/comments/{id}/resolve` | Toggle resolved |
+| DELETE | `/api/v1/collaboration/comments/{id}` | Delete a comment |
+| GET/POST | `/api/v1/collaboration/handoffs` | Shift handoffs |
+| POST | `/api/v1/collaboration/handoffs/{id}/ack` | Acknowledge a handoff |
+| POST/GET | `/api/v1/collaboration/presence` | Heartbeat or list presence |
+| GET/POST | `/api/v1/collaboration/shares` | List or create scoped share links |
+| POST | `/api/v1/collaboration/shares/{id}/revoke` | Revoke a link |
+| GET | `/api/v1/collaboration/shares/resolve/{token}` | Resolve a share token |
+| GET | `/api/v1/collaboration/approval-votes/{approval_id}` | Quorum votes |
+| GET/POST | `/api/v1/collaboration/oncall` | On-call schedules |
+| GET | `/api/v1/collaboration/oncall/current` | Active rotation members |
+| PUT/DELETE | `/api/v1/collaboration/oncall/{id}` | Update or remove a schedule |
+| GET/POST | `/api/v1/collaboration/incidents` | Incident channels |
+| POST | `/api/v1/collaboration/incidents/{id}/close` | Close an incident |
+| GET/POST/PUT/DELETE | `/api/v1/collaboration/teams` | Team workspace grants |
+| GET/POST | `/api/v1/collaboration/reviews` | Audit reviews |
+| POST | `/api/v1/collaboration/reviews/{id}/sign-off` | Sign off a review |
+| GET/POST | `/api/v1/collaboration/postmortem-templates` | Postmortem templates |
+| GET/POST | `/api/v1/collaboration/postmortems` | Postmortems |
+| POST | `/api/v1/collaboration/postmortems/{id}/sign-off` | Sign off a postmortem |
+
+## AI-native assistance
+
+All routes are operator-only unless noted. The service is local and deterministic; see `docs/AI.md`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/v1/ai/overview` | Autonomy, policies, recent decision traces |
+| POST | `/api/v1/ai/workflows/draft` | Draft a workflow from a request |
+| POST | `/api/v1/ai/explain` | Explain command risk, side effects, reversibility |
+| GET | `/api/v1/ai/triage` | Grounded incident triage |
+| GET | `/api/v1/ai/anomalies` | Hourly log anomaly detection |
+| GET | `/api/v1/ai/runbooks/suggest` | Suggest runbooks from repeated commands |
+| GET | `/api/v1/ai/self-heal` | Policy matches and proposals |
+| GET/PUT | `/api/v1/ai/autonomy` | Read or set autonomy and policies |
+| GET/PUT | `/api/v1/ai/memory/{published_server_id}` | Per-server agent memory (operator) |
+| GET | `/api/v1/ai/search` | Search audit, workflows, and releases |
+| GET | `/api/v1/ai/deploy-risk` | Score one release/target pair |
+| GET | `/api/v1/ai/change-impact/{profile_id}` | Topology blast radius |
+| GET | `/api/v1/ai/release-notes/{release_id}` | Markdown release notes |
+| GET | `/api/v1/ai/postmortem` | Timeline postmortem |
+| GET | `/api/v1/ai/evals/run` | Deterministic evaluation suite |
+| GET | `/api/v1/ai/regression` | Tool catalog hash baseline |
+| GET | `/api/v1/ai/decisions` | Decision trace list |
+
+Agent-facing tools: `get_server_memory`, `set_server_memory`, and `chat_ops` (scope `context:write`).
+
+## Remote files
+
+Operator file access is scoped to an existing connected session and every write is audited.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/v1/files/{connection_id}/list` | List a remote directory |
+| GET | `/api/v1/files/{connection_id}/read` | Read a text or binary file |
+| PUT | `/api/v1/files/{connection_id}/write` | Save file content |
+| POST | `/api/v1/files/{connection_id}/diff` | Unified diff for a proposed edit |
+
+## Developer platform
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/v1/version` | Application, API, catalog, and SDK policy |
+| GET | `/api/v1/deprecations` | Sunset metadata for deprecated routes |
+| GET | `/api/v1/plugins` | Loaded plugins, nodes, tools, and errors |
+| POST | `/api/v1/plugins/reload` | Re-scan modules and entry points |
+| GET | `/api/v1/plugins/nodes` | Custom workflow node contracts |
+| GET | `/api/v1/plugins/tools` | Custom MCP tool contracts |
+| GET | `/api/v1/integrations/github` | GitHub App status |
+| POST | `/api/v1/integrations/github/token` | Mint a GitHub App installation token |
+| POST | `/api/v1/integrations/github/webhook` | Signature-verified GitHub events |
+| GET | `/api/v1/data/deliveries` | Webhook attempt and dead-letter history |
+| POST | `/api/v1/data/deliveries/{id}/replay` | Requeue the delivery's event |
+
+API responses carry `X-ServerMind-API-Version`, `X-ServerMind-API-Status`, and `X-ServerMind-Catalog-Version`. Deprecated routes also return `Deprecation`, `Sunset`, `Link`, and `X-ServerMind-Deprecation`. See `docs/API_VERSIONING.md`.
+
+The official clients live in `sdk/python` and `sdk/typescript`; `scripts/export_openapi.py` writes `contracts/openapi.json`, and `scripts/generate_sdk.py` refreshes the generated endpoint maps. `docs/DEVELOPER_PLATFORM.md` covers plugin authoring, the CLI, the sandbox, and the GitHub integration.
+
+## Integrations
+
+The integration catalog is operator-only. Secrets are referenced by workflow secret name, never returned by the API.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/v1/integrations` | Catalog with enabled/configured state and last delivery |
+| GET | `/api/v1/integrations/deliveries` | Test, send, and action history |
+| GET/PUT | `/api/v1/integrations/{id}` | Read or configure one provider |
+| POST | `/api/v1/integrations/{id}/test` | Run a safe connection test |
+| POST | `/api/v1/integrations/{id}/send` | Send a notification |
+| POST | `/api/v1/integrations/{id}/action` | Run a provider action (`issue.create`, `upload`, `inventory`, etc.) |
+| POST | `/api/v1/integrations/gitlab/webhook` | GitLab push/MR webhook |
+| POST | `/api/v1/integrations/bitbucket/webhook` | Bitbucket Cloud webhook |
+
+Provider IDs: `github-app`, `gitlab`, `bitbucket`, `slack`, `teams`, `discord`, `telegram`, `pagerduty`, `opsgenie`, `email`, `ntfy`, `generic-webhook`, `home-assistant`, `jira`, `linear`, `s3`, `vault`, `onepassword`, `bitwarden`, `ansible`, `terraform`, `grafana`, `cloudflare`, `kubernetes`, `proxmox`, `kafka`, `nats`. See `docs/INTEGRATIONS.md`.
+
 ## MCP
 
 | Method | Path |

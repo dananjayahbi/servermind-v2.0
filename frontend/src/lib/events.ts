@@ -51,7 +51,7 @@ export class EventStream {
       this.scheduleReconnect();
       return;
     }
-    const url = `${session.ws_url}?token=${encodeURIComponent(session.token)}`;
+    const url = `${session.ws_url}?token=${encodeURIComponent(session.token)}&batch=1`;
     const socket = new WebSocket(url);
     this.socket = socket;
 
@@ -61,8 +61,16 @@ export class EventStream {
     };
     socket.onmessage = (message) => {
       try {
-        const event = JSON.parse(message.data) as LiveEvent;
+        const event = JSON.parse(message.data) as LiveEvent & {
+          payload?: { events?: LiveEvent[] };
+        };
         if (event.type === "ping") return;
+        if (event.type === "batch") {
+          for (const item of event.payload?.events ?? []) {
+            for (const handler of this.handlers) handler(item);
+          }
+          return;
+        }
         for (const handler of this.handlers) handler(event);
       } catch {
         // ignore malformed frames

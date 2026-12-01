@@ -348,6 +348,30 @@ _spec(
     output=_out({"agent": {"type": "object"}, "checks": {"type": "array"}, "summary": {"type": "object"}}),
 )
 _spec(
+    "get_server_memory",
+    "Read this agent's scratchpad for one published server.",
+    ("context:write",),
+    "ai",
+    output=_out({"published_server_id": {"type": "string"}, "entries": {"type": "array"}}),
+)
+_spec(
+    "set_server_memory",
+    "Write a namespaced scratchpad value for one published server.",
+    ("context:write",),
+    "ai",
+    mutating=True,
+    output=_out({"key": {"type": "string"}, "value": {"type": "object"}}),
+)
+_spec(
+    "chat_ops",
+    "Translate a short operational request into allowed tool calls, or execute them under policy.",
+    ("context:write",),
+    "ai",
+    mutating=True,
+    dry_run=True,
+    output=_out({"message": {"type": "string"}, "steps": {"type": "array"}, "results": {"type": "array"}}),
+)
+_spec(
     "list_servers",
     "List published servers and unpublished profiles with availability and queue information.",
     ("servers:read",),

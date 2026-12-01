@@ -430,3 +430,71 @@ class DeploymentWebhookError(ForbiddenError):
 
 class DeploymentAgentNotAllowedError(ForbiddenError):
     code = "DEPLOYMENT_AGENT_NOT_ALLOWED"
+
+
+# ---------------------------------------------------------------------------
+# Data and persistence (DAT-01..DAT-12)
+# ---------------------------------------------------------------------------
+
+
+class SchemaTooNewError(ConflictError):
+    code = "SCHEMA_TOO_NEW"
+
+    def __init__(self, current: int, supported: int) -> None:
+        super().__init__(
+            f"The database schema version {current} is newer than this app supports ({supported}). "
+            "Upgrade ServerMind before opening this workspace.",
+            details={"current": current, "supported": supported},
+        )
+
+
+class DataError(AppError):
+    code = "DATA_ERROR"
+
+
+class BackupError(AppError):
+    code = "BACKUP_FAILED"
+
+
+class BackupNotFoundError(NotFoundError):
+    code = "BACKUP_NOT_FOUND"
+
+
+class RestoreError(ConflictError):
+    code = "RESTORE_FAILED"
+
+
+class WorkspaceNotFoundError(NotFoundError):
+    code = "WORKSPACE_NOT_FOUND"
+
+
+class WorkspaceConflictError(ConflictError):
+    code = "WORKSPACE_CONFLICT"
+
+
+class WorkspaceActiveError(ConflictError):
+    code = "WORKSPACE_ACTIVE"
+
+
+class TransferError(AppError):
+    code = "TRANSFER_FAILED"
+
+
+class RetentionError(AppError):
+    code = "RETENTION_FAILED"
+
+
+class ArchiveError(AppError):
+    code = "ARCHIVE_FAILED"
+
+
+class KeyRotationError(AppError):
+    code = "KEY_ROTATION_FAILED"
+
+
+class OutboxError(AppError):
+    code = "OUTBOX_FAILED"
+
+
+class ReplicaError(AppError):
+    code = "REPLICA_ERROR"

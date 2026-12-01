@@ -163,6 +163,54 @@ def register_tools(mcp: FastMCP, get_ops: OpsFactory) -> None:
         return await _run(ctx, ops.get_agent_diagnostics)
 
     @mcp.tool()
+    async def get_server_memory(
+        published_server_id: Annotated[str, Field(description="Published server id")],
+        namespace: Annotated[str, Field(description="Memory namespace")] = "default",
+        *,
+        ctx: Context,
+    ) -> dict[str, Any]:
+        """Read this agent's scratchpad for one published server."""
+        ops = await get_ops(ctx)
+        return await _run(
+            ctx,
+            lambda: ops.get_server_memory(
+                published_server_id=published_server_id, namespace=namespace
+            ),
+        )
+
+    @mcp.tool()
+    async def set_server_memory(
+        published_server_id: Annotated[str, Field(description="Published server id")],
+        key: Annotated[str, Field(description="Memory key")],
+        value: Annotated[dict[str, Any], Field(description="JSON value")],
+        namespace: Annotated[str, Field(description="Memory namespace")] = "default",
+        *,
+        ctx: Context,
+    ) -> dict[str, Any]:
+        """Write a namespaced scratchpad value for one published server."""
+        ops = await get_ops(ctx)
+        return await _run(
+            ctx,
+            lambda: ops.set_server_memory(
+                published_server_id=published_server_id,
+                key=key,
+                value=value,
+                namespace=namespace,
+            ),
+        )
+
+    @mcp.tool()
+    async def chat_ops(
+        message: Annotated[str, Field(description="Short operational request")],
+        execute: Annotated[bool, Field(description="Execute the allowed plan")] = False,
+        *,
+        ctx: Context,
+    ) -> dict[str, Any]:
+        """Translate a request into allowed tool calls, or execute them under policy."""
+        ops = await get_ops(ctx)
+        return await _run(ctx, lambda: ops.chat_ops(message=message, execute=execute))
+
+    @mcp.tool()
     async def list_servers(
         page: Annotated[int | None, Field(description="Page number, starting at 1")] = None,
         page_size: Annotated[int | None, Field(description="Servers per page")] = None,
@@ -1506,6 +1554,35 @@ def register_prompts(mcp: FastMCP) -> None:
         )
 
 
+def register_custom_mcp_tools(mcp: FastMCP, get_ops: OpsFactory) -> None:
+    """Expose plugin-registered tools on the live MCP server (DEV-08)."""
+    from servermind.mcp.custom import list_custom_tools
+
+    for spec in list_custom_tools():
+        name = spec["name"]
+        summary = spec["summary"]
+
+        def make_tool(tool_name: str, tool_summary: str):
+            async def custom_tool(
+                arguments: Annotated[
+                    dict[str, Any] | None, Field(description="Tool arguments")
+                ] = None,
+                *,
+                ctx: Context,
+            ) -> dict[str, Any]:
+                ops = await get_ops(ctx)
+                return await _run(
+                    ctx,
+                    lambda: ops.call_custom_tool(tool_name, arguments or {}),
+                )
+
+            custom_tool.__name__ = tool_name
+            custom_tool.__doc__ = tool_summary
+            return custom_tool
+
+        mcp.add_tool(make_tool(name, summary), name=name, description=summary)
+
+
 def build_http_mcp(app_state: Any) -> FastMCP:
     """Build the Streamable HTTP MCP server mounted by FastAPI."""
     mcp = FastMCP(
@@ -1558,6 +1635,7 @@ def build_http_mcp(app_state: Any) -> FastMCP:
         return app_state.build_agent_operations(agent)
 
     register_tools(mcp, get_ops)
+    register_custom_mcp_tools(mcp, get_ops)
     register_resources(mcp, get_resource_ops)
     register_prompts(mcp)
     return mcp
@@ -1576,6 +1654,7 @@ def build_stdio_mcp(ops: HttpAgentOperations) -> FastMCP:
         return ops
 
     register_tools(mcp, get_ops)
+    register_custom_mcp_tools(mcp, get_ops)
     register_resources(mcp, get_resource_ops)
     register_prompts(mcp)
     return mcp

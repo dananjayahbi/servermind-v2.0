@@ -147,6 +147,72 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "deployment_signature_algorithm": "hmac-sha256",
     "deployment_smoke_timeout_sec": 60,
     "deployment_allow_force_rollback": False,
+    # Data and persistence (DAT-01..DAT-12)
+    "backup_enabled": True,
+    "backup_schedule_hours": 24,
+    "backup_retention_count": 20,
+    "backup_verify_after_create": True,
+    "wal_archive_enabled": True,
+    "wal_archive_interval_sec": 900,
+    "wal_base_interval_sec": 900,
+    "wal_archive_retention_count": 50,
+    "retention_enabled": True,
+    "retention_default_days": 90,
+    "archive_retention_days": 365,
+    "outbox_enabled": True,
+    "outbox_max_attempts": 8,
+    "outbox_retention_days": 30,
+    "analytics_replica_url": "",
+    "analytics_replica_enabled": True,
+    "key_rotation_reminder_days": 180,
+    "schema_compatibility_check": True,
+    "data_require_confirm_restore": True,
+    # Developer platform (DEV-01..DEV-16)
+    "plugins_enabled": True,
+    "plugin_modules": [],
+    "plugin_allow_entry_points": False,
+    "github_enabled": False,
+    "github_app_id": "",
+    "github_webhook_secret_secret": "",
+    "github_private_key_secret": "",
+    "github_workflow_map": {},
+    # Integrations (INT-01..INT-18)
+    "integrations_enabled": True,
+    "integration_configs": {},
+    "integration_delivery_timeout_sec": 20,
+    # AI-native capabilities (AIN-01..AIN-16)
+    "ai_enabled": True,
+    "ai_autonomy_level": "suggest",
+    "ai_self_heal_policies": [],
+    "ai_max_evidence": 20,
+    "ai_eval_retention_days": 30,
+    "ai_chat_ops_enabled": True,
+    # Scale and performance (SCL-01..SCL-12)
+    "queue_backend": "database",
+    "worker_threads": 4,
+    "worker_poll_sec": 1.0,
+    "job_max_attempts": 3,
+    "cache_ttl_sec": 5,
+    "admission_max_queue": 500,
+    "admission_wait_sec": 10,
+    "output_memory_limit_bytes": 1048576,
+    "output_spill_dir": "",
+    "event_batch_ms": 50,
+    "partition_months": 12,
+    "load_test_max_concurrency": 100,
+    # Reliability (REL-01..REL-12)
+    "reliability_breaker_failures": 5,
+    "reliability_breaker_cooldown_sec": 60,
+    "reliability_synthetic_interval_sec": 300,
+    "reliability_restore_drill_hours": 168,
+    "reliability_auto_resume": False,
+    "error_budget_alert_percent": 20,
+    # Ecosystem and adoption (ECO-01..ECO-10)
+    "ecosystem_demo_enabled": True,
+    "ecosystem_registry_enabled": True,
+    "ecosystem_plugin_install_enabled": False,
+    "ecosystem_import_max_profiles": 500,
+    "ecosystem_docs_dir": "",
 }
 
 _NUMERIC_BOUNDS: dict[str, tuple[int, int]] = {
@@ -220,6 +286,35 @@ _NUMERIC_BOUNDS: dict[str, tuple[int, int]] = {
     "deployment_health_interval_sec": (1, 120),
     "deployment_artifact_max_bytes": (1024, 4 * 1024 * 1024 * 1024),
     "deployment_smoke_timeout_sec": (1, 3600),
+    "backup_schedule_hours": (1, 720),
+    "backup_retention_count": (1, 500),
+    "wal_archive_interval_sec": (60, 86400),
+    "wal_base_interval_sec": (60, 604800),
+    "wal_archive_retention_count": (1, 5000),
+    "retention_default_days": (1, 3650),
+    "archive_retention_days": (1, 3650),
+    "outbox_max_attempts": (1, 100),
+    "outbox_retention_days": (1, 3650),
+    "key_rotation_reminder_days": (30, 3650),
+    "integration_delivery_timeout_sec": (3, 120),
+    "ai_max_evidence": (1, 100),
+    "ai_eval_retention_days": (1, 3650),
+    "worker_threads": (1, 64),
+    "worker_poll_sec": (0.1, 60),
+    "job_max_attempts": (1, 20),
+    "cache_ttl_sec": (0, 300),
+    "admission_max_queue": (1, 100000),
+    "admission_wait_sec": (0, 300),
+    "output_memory_limit_bytes": (1024, 256 * 1024 * 1024),
+    "event_batch_ms": (0, 5000),
+    "partition_months": (1, 120),
+    "load_test_max_concurrency": (1, 1000),
+    "reliability_breaker_failures": (1, 100),
+    "reliability_breaker_cooldown_sec": (5, 3600),
+    "reliability_synthetic_interval_sec": (10, 86400),
+    "reliability_restore_drill_hours": (1, 8760),
+    "error_budget_alert_percent": (1, 100),
+    "ecosystem_import_max_profiles": (1, 5000),
 }
 
 _SENSITIVE_KEYS: set[str] = set()
@@ -427,6 +522,24 @@ class SettingsService:
                 "deployment_notify_on_failure",
                 "deployment_agent_execute_default",
                 "deployment_allow_force_rollback",
+                "backup_enabled",
+                "backup_verify_after_create",
+                "wal_archive_enabled",
+                "retention_enabled",
+                "outbox_enabled",
+                "analytics_replica_enabled",
+                "schema_compatibility_check",
+                "data_require_confirm_restore",
+                "plugins_enabled",
+                "plugin_allow_entry_points",
+                "github_enabled",
+                "integrations_enabled",
+                "ai_enabled",
+                "ai_chat_ops_enabled",
+                "reliability_auto_resume",
+                "ecosystem_demo_enabled",
+                "ecosystem_registry_enabled",
+                "ecosystem_plugin_install_enabled",
             } and not isinstance(value, bool):
                 raise ValidationError(f"{key} must be a boolean")
             if key == "fleet_discovery_ports":
@@ -485,6 +598,85 @@ class SettingsService:
                     raise ValidationError("siem_export_format must be jsonl, cef, or syslog")
             if key == "deployment_build_root":
                 value = str(value or "").strip()
+            if key == "plugin_modules":
+                if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+                    raise ValidationError("plugin_modules must be a list of module names")
+                value = [item.strip() for item in value if item.strip()]
+            if key in {"github_app_id", "github_webhook_secret_secret", "github_private_key_secret"}:
+                value = str(value or "").strip()
+            if key == "github_workflow_map":
+                if not isinstance(value, dict):
+                    raise ValidationError("github_workflow_map must be an object")
+                cleaned_map: dict[str, Any] = {}
+                for repo, entry in value.items():
+                    cleaned_map[str(repo).strip()] = entry
+                value = cleaned_map
+            if key == "queue_backend":
+                value = str(value or "database").strip().lower()
+                if value not in {"database", "inprocess", "redis"}:
+                    raise ValidationError("queue_backend must be database, inprocess, or redis")
+            if key == "output_spill_dir":
+                value = str(value or "").strip()
+            if key == "ai_autonomy_level":
+                value = str(value or "suggest").strip().lower()
+                if value not in {"suggest", "approve", "execute", "self_heal"}:
+                    raise ValidationError(
+                        "ai_autonomy_level must be suggest, approve, execute, or self_heal"
+                    )
+            if key == "ai_self_heal_policies":
+                if not isinstance(value, list):
+                    raise ValidationError("ai_self_heal_policies must be a list")
+                cleaned_policies: list[dict[str, Any]] = []
+                for index, entry in enumerate(value):
+                    if not isinstance(entry, dict):
+                        raise ValidationError(
+                            f"ai_self_heal_policies[{index}] must be an object"
+                        )
+                    level = str(entry.get("autonomy") or "suggest").lower()
+                    if level not in {"suggest", "approve", "execute", "self_heal"}:
+                        raise ValidationError(
+                            f"ai_self_heal_policies[{index}].autonomy is invalid"
+                        )
+                    cleaned_policies.append(
+                        {
+                            "id": str(entry.get("id") or f"policy-{index + 1}")[:80],
+                            "name": str(entry.get("name") or "Self-heal policy")[:160],
+                            "enabled": bool(entry.get("enabled", True)),
+                            "autonomy": level,
+                            "when": dict(entry.get("when") or {}),
+                            "action": dict(entry.get("action") or {}),
+                        }
+                    )
+                value = cleaned_policies
+            if key == "integration_configs":
+                if not isinstance(value, dict):
+                    raise ValidationError("integration_configs must be an object")
+                cleaned_integrations: dict[str, Any] = {}
+                for integration_id, entry in value.items():
+                    name = str(integration_id).strip()[:80]
+                    if not name:
+                        continue
+                    if not isinstance(entry, dict):
+                        raise ValidationError(f"integration_configs.{name} must be an object")
+                    options = entry.get("options") or {}
+                    if not isinstance(options, dict):
+                        raise ValidationError(f"integration_configs.{name}.options must be an object")
+                    cleaned_integrations[name] = {
+                        "enabled": bool(entry.get("enabled", True)),
+                        "target": str(entry.get("target") or "").strip(),
+                        "secret_name": str(entry.get("secret_name") or "").strip(),
+                        "options": {
+                            str(option_key): option_value
+                            for option_key, option_value in options.items()
+                        },
+                    }
+                value = cleaned_integrations
+            if key == "analytics_replica_url":
+                value = str(value or "").strip()
+                if value and not value.startswith(("sqlite", "postgres", "postgresql")):
+                    raise ValidationError(
+                        "analytics_replica_url must be a sqlite or postgres URL"
+                    )
             if key == "deployment_schedule_timezone":
                 value = str(value or "local").strip() or "local"
             if key == "deployment_signature_algorithm":

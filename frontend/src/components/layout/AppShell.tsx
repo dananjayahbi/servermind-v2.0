@@ -5,6 +5,9 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { Topbar } from "@/components/layout/Topbar";
 import { CommandPalette } from "@/components/layout/CommandPalette";
+import { HelpDrawer } from "@/components/layout/HelpDrawer";
+import { OnboardingWizard } from "@/components/layout/OnboardingWizard";
+import { ShortcutsDialog } from "@/components/layout/ShortcutsDialog";
 import type { StreamStatus } from "@/lib/events";
 import { useAppStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -22,6 +25,12 @@ export function AppShell({
 
   return (
     <div className="flex h-screen overflow-hidden bg-canvas">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[90] focus:rounded-xl focus:bg-ink focus:px-4 focus:py-2 focus:text-[12px] focus:font-semibold focus:text-white"
+      >
+        Skip to main content
+      </a>
       <div className="hidden lg:block">
         <Sidebar />
       </div>
@@ -46,7 +55,7 @@ export function AppShell({
         )}
       >
         <Topbar streamStatus={streamStatus} />
-        <main className="page-bg relative flex-1 overflow-y-auto scrollbar-thin">
+        <main id="main-content" tabIndex={-1} className="page-bg relative flex-1 overflow-y-auto scrollbar-thin">
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
               key={pathname}
@@ -62,6 +71,9 @@ export function AppShell({
         </main>
       </div>
       <CommandPalette />
+      <HelpDrawer />
+      <ShortcutsDialog />
+      <OnboardingWizard />
     </div>
   );
 }

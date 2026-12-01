@@ -1042,7 +1042,7 @@ class WorkflowService:
             row = db.get(WorkflowExecution, execution_id)
             if row is None:
                 raise NotFoundError("Execution not found")
-            if row.status not in {"FAILED", "CANCELLED", "PAUSED"}:
+            if row.status not in {"FAILED", "CANCELLED", "PAUSED", "INTERRUPTED"}:
                 raise ConflictError(f"Execution is {row.status.lower()} and cannot be resumed")
             if not row.checkpoint:
                 raise ConflictError("Execution has no checkpoint to resume from")
@@ -1087,12 +1087,21 @@ class WorkflowService:
             raise WorkflowError("Secret storage is not configured")
         return self.box
 
-    def resolve_secret(self, name: str) -> str | None:
+    def resolve_local_secret(self, name: str) -> str | None:
         with session_scope() as db:
             row = db.query(WorkflowSecret).filter(WorkflowSecret.name == name).first()
-            if row is None:
-                return None
-            return self._require_box().decrypt(row.value_enc)
+            if row is not None:
+                return self._require_box().decrypt(row.value_enc)
+        return None
+
+    def resolve_secret(self, name: str) -> str | None:
+        value = self.resolve_local_secret(name)
+        if value is not None:
+            return value
+        resolver = getattr(self, "external_secret_resolver", None)
+        if callable(resolver):
+            return resolver(name)
+        return None
 
     def list_secrets(self) -> list[dict[str, Any]]:
         with session_scope() as db:

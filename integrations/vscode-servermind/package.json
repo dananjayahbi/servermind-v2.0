@@ -1,0 +1,51 @@
+{
+  "name": "servermind-vscode",
+  "displayName": "ServerMind",
+  "description": "Lease and workflow status for the ServerMind SSH control plane",
+  "version": "1.0.0",
+  "publisher": "servermind",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": ["Other"],
+  "activationEvents": ["onStartupFinished", "onView:servermind.leases", "onView:servermind.runs"],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      { "command": "servermind.refresh", "title": "ServerMind: Refresh" },
+      { "command": "servermind.openDashboard", "title": "ServerMind: Open Console" },
+      { "command": "servermind.copyMcpUrl", "title": "ServerMind: Copy MCP URL" }
+    ],
+    "views": {
+      "explorer": [
+        { "id": "servermind.leases", "name": "ServerMind leases" },
+        { "id": "servermind.runs", "name": "ServerMind runs" }
+      ]
+    },
+    "configuration": {
+      "title": "ServerMind",
+      "properties": {
+        "servermind.baseUrl": {
+          "type": "string",
+          "default": "http://127.0.0.1:47831",
+          "description": "ServerMind backend URL"
+        },
+        "servermind.token": {
+          "type": "string",
+          "default": "",
+          "description": "Operator token. Leave blank to read it from the local runtime.json."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.90.0",
+    "typescript": "^5.5.0"
+  }
+}

@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/reac
 import { eventStream, type StreamStatus } from "@/lib/events";
 import { useAppStore } from "@/lib/store";
 import { AppShell } from "@/components/layout/AppShell";
+import { PreferenceEffects } from "@/components/layout/PreferenceEffects";
 import { bootstrapSession } from "@/lib/api";
 import type { LiveEvent } from "@/types";
 
@@ -57,6 +58,31 @@ function LiveProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       if (event.type === "upload.progress" || event.type === "ping") return;
+      if (typeof window !== "undefined" && window.servermindDesktop?.notify) {
+        const payload = (event.payload ?? {}) as Record<string, unknown>;
+        const status = String(payload.status ?? (payload.lease as Record<string, unknown> | undefined)?.status ?? "").toUpperCase();
+        if (event.type === "lease.changed" && ["ACTIVE", "GRANTED"].includes(status)) {
+          void window.servermindDesktop.notify({
+            title: "Lease active",
+            body: String(payload.server_alias || payload.server || "A server lease is now active"),
+            route: "/leases",
+          });
+        }
+        if (event.type === "deployment.changed" && ["FAILED", "SUCCEEDED", "ROLLED_BACK"].includes(status)) {
+          void window.servermindDesktop.notify({
+            title: `Deployment ${status.toLowerCase()}`,
+            body: String(payload.release_id || payload.target_name || "Deployment status changed"),
+            route: "/deployments",
+          });
+        }
+        if (event.type === "workflow.changed" && status === "FAILED") {
+          void window.servermindDesktop.notify({
+            title: "Workflow failed",
+            body: String(payload.workflow_name || payload.workflow_id || "A workflow run failed"),
+            route: "/workflows",
+          });
+        }
+      }
       const keys = invalidationMap[event.type];
       if (keys) {
         for (const key of keys) client.invalidateQueries({ queryKey: key });
@@ -85,6 +111,7 @@ export function useLiveStatus() {
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <QueryClientProvider client={queryClient}>
+      <PreferenceEffects />
       <LiveProvider>{children}</LiveProvider>
     </QueryClientProvider>
   );

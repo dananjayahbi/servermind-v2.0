@@ -6,6 +6,7 @@ import base64
 import hashlib
 import hmac
 import ipaddress
+import json
 import os
 import re
 import secrets
@@ -15,7 +16,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 
 AGENT_KEY_PREFIX = "smk_"
 _SECRET_PATTERNS = [
@@ -75,11 +76,109 @@ def ensure_fernet_key(path: Path) -> Fernet:
     return Fernet(key)
 
 
+def _key_fingerprint(key: bytes) -> str:
+    return hashlib.sha256(key).hexdigest()[:16]
+
+
 class SecretBox:
-    """Small wrapper around Fernet with a stable in-process instance."""
+    """Fernet wrapper with a rotating key ring (DAT-07).
+
+    ``secret.key`` stays the stable root anchor (deployment signatures derive
+    from it). The active encryption key lives in ``secret.keyring.json`` so an
+    operator can rotate it without invalidating already-signed artefacts.
+    """
 
     def __init__(self, key_path: Path) -> None:
-        self._fernet = ensure_fernet_key(key_path)
+        self._path = key_path
+        self._ring_path = key_path.with_name(f"{key_path.name}ring.json")
+        self._keys: list[dict[str, Any]] = []
+        self._fernet: MultiFernet = MultiFernet([self._root_fernet()])
+        self.reload()
+
+    @property
+    def keyring_path(self) -> Path:
+        return self._ring_path
+
+    def _root_fernet(self) -> Fernet:
+        return ensure_fernet_key(self._path)
+
+    def _load_ring(self) -> list[dict[str, Any]]:
+        try:
+            raw = json.loads(self._ring_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        entries = raw.get("keys") if isinstance(raw, dict) else raw
+        if not isinstance(entries, list):
+            return []
+        cleaned: list[dict[str, Any]] = []
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            key = str(entry.get("key") or "").strip()
+            if not key:
+                continue
+            try:
+                raw_key = base64.urlsafe_b64decode(key.encode("ascii"))
+            except Exception:
+                continue
+            cleaned.append(
+                {
+                    "id": str(entry.get("id") or _key_fingerprint(raw_key)),
+                    "key": key,
+                    "status": str(entry.get("status") or "RETIRED").upper(),
+                    "created_at": str(entry.get("created_at") or utcnow_iso()),
+                }
+            )
+        return cleaned
+
+    def _write_ring(self) -> None:
+        payload = {"version": 1, "keys": self._keys}
+        write_owner_only(self._ring_path, json.dumps(payload, indent=2))
+
+    def reload(self) -> None:
+        self._root_fernet()
+        root_key = self._path.read_bytes().strip()
+        root_raw = base64.urlsafe_b64decode(root_key)
+        root_b64 = root_key.decode("ascii")
+        entries = self._load_ring()
+        if not entries:
+            entries = [
+                {
+                    "id": _key_fingerprint(root_raw),
+                    "key": root_b64,
+                    "status": "ACTIVE",
+                    "created_at": utcnow_iso(),
+                }
+            ]
+            self._keys = entries
+            self._write_ring()
+        else:
+            # The root key is the canonical bootstrap key. If it is missing
+            # from the ring, add it as a retired decrypt-only key so old
+            # ciphertext remains readable.
+            known = {entry["key"] for entry in entries}
+            if root_b64 not in known:
+                entries.append(
+                    {
+                        "id": _key_fingerprint(root_raw),
+                        "key": root_b64,
+                        "status": "RETIRED",
+                        "created_at": utcnow_iso(),
+                    }
+                )
+            primaries = [entry for entry in entries if entry["status"] == "ACTIVE"]
+            if not primaries:
+                entries[-1]["status"] = "ACTIVE"
+            else:
+                for entry in primaries[1:]:
+                    entry["status"] = "RETIRED"
+            self._keys = entries
+            self._write_ring()
+        ordered = sorted(
+            self._keys,
+            key=lambda entry: 0 if entry["status"] == "ACTIVE" else 1,
+        )
+        self._fernet = MultiFernet([Fernet(entry["key"].encode("ascii")) for entry in ordered])
 
     def encrypt(self, value: str | None) -> str | None:
         if value is None or value == "":
@@ -93,6 +192,50 @@ class SecretBox:
             return self._fernet.decrypt(token.encode("ascii")).decode("utf-8")
         except (InvalidToken, ValueError):
             return None
+
+    def can_decrypt(self, token: str | None) -> bool:
+        return self.decrypt(token) is not None
+
+    def fingerprint(self) -> str:
+        for entry in self._keys:
+            if entry["status"] == "ACTIVE":
+                return entry["id"]
+        return ""
+
+    def keys_info(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "id": entry["id"],
+                "status": entry["status"],
+                "primary": entry["status"] == "ACTIVE",
+                "created_at": entry["created_at"],
+            }
+            for entry in self._keys
+        ]
+
+    def rotate(self) -> dict[str, Any]:
+        """Promote a fresh primary key and keep old keys decrypt-only."""
+        previous = self.fingerprint()
+        raw = Fernet.generate_key()
+        raw_bytes = base64.urlsafe_b64decode(raw)
+        for entry in self._keys:
+            if entry["status"] == "ACTIVE":
+                entry["status"] = "RETIRED"
+        self._keys.append(
+            {
+                "id": _key_fingerprint(raw_bytes),
+                "key": raw.decode("ascii"),
+                "status": "ACTIVE",
+                "created_at": utcnow_iso(),
+            }
+        )
+        self._write_ring()
+        self.reload()
+        return {
+            "previous": previous,
+            "current": self.fingerprint(),
+            "keys": self.keys_info(),
+        }
 
 
 def redact(value: Any) -> Any:
