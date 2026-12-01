@@ -1,0 +1,80 @@
+# Troubleshooting
+
+## The console says "backend checking" or stays on skeletons
+
+- Confirm `http://127.0.0.1:47831/api/v1/health` returns 200.
+- In development, confirm `SERVERMIND_API_URL` in `frontend/next.config.ts` points at the backend port.
+- Check the browser console. A stale tab from v1.0 on the same old port can serve cached JavaScript; hard-reload or use the current port.
+- Verify the operator token: `GET /api/v1/auth/session` should return JSON, not 401.
+
+## The static console loads but scripts are blocked
+
+Windows can map `.js` to `text/plain`. v2.0 pins JavaScript MIME types before mounting the static console. If you serve `frontend/out` with another web server, configure `.js` as `text/javascript` and `.mjs` as `text/javascript`.
+
+## MCP returns 401
+
+- The key must start with `smk_`.
+- The key must be active and unexpired.
+- Rotating a key invalidates the old one immediately.
+- The `Authorization` header must be `Bearer <key>`.
+- For stdio, pass `--api-key` or set `SERVERMIND_API_KEY`.
+
+## `claim_server` returns `SERVER_BUSY`
+
+Another agent holds the lease. Wait for expiry, ask the operator to revoke it, or publish another slot for the same profile under a different alias.
+
+## `SERVER_UNAVAILABLE`
+
+The published server is connecting, reconnecting, faulted, or offline. Check **Sessions** and the server's `last_error`. Reconnect or unpublish/republish.
+
+## SSH connection fails
+
+- Test the profile from **Servers → Test connection**.
+- Verify host, port, user, key path, and passphrase.
+- PPK v3 encrypted keys are not supported; convert to PPK v2 or an unencrypted key.
+- Host-key changes are rejected. Inspect the fingerprint in the error and clear the entry from the v2.0 `known_hosts` only after verifying the server.
+- Password auth requires the password to be saved in the profile.
+
+## SFTP upload is slow or fails
+
+- Uploads use SFTP pipelining; very large files still depend on link quality.
+- Agent uploads are restricted to `agent_upload_roots`. Add the build directory in **Settings**.
+- Ensure the remote directory exists and the SSH user can write to it.
+
+## Workflow is stuck
+
+- Open the execution and inspect the last node log.
+- Uploads and long commands have their own timeouts.
+- Cancel the execution from the run page. A blocking SSH command may still finish remotely.
+- A workflow target must be a connected published server or an operator connection.
+
+## Electron app shows a blank screen
+
+- Check `%APPDATA%\ServerMind\logs\desktop.log`.
+- Ensure `backend/dist/servermind-backend/servermind-backend.exe` exists.
+- Ensure `frontend/out` exists before running electron-builder.
+- Verify the sidecar starts manually with the same `--port` and `--data-dir`.
+
+## Port already in use
+
+ServerMind uses 47831/47832 to avoid common ports. If either is occupied, pass a different backend port:
+
+```powershell
+servermind serve --port 47851
+```
+
+For development, update `SERVERMIND_API_URL` and `frontend/package.json` dev port together.
+
+## Database locked
+
+SQLite uses WAL and a 15-second busy timeout. Prolonged locks usually mean another process is holding a write transaction or the data directory is on a network share. Keep the data directory on a local disk.
+
+## Reset development state
+
+Stop the backend, then remove:
+
+```powershell
+Remove-Item .servermind-dev -Recurse -Force
+```
+
+This deletes profiles, agents, workflows, logs, and artifacts. Never do this on a data directory you want to keep.

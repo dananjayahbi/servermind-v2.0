@@ -1,0 +1,494 @@
+# ServerMind v2.0 — High-Level Plan
+
+**Status:** Approved direction for implementation
+**Goal:** A stable, enterprise-grade, local-first SSH control plane that lets many AI agents work on many servers concurrently through MCP, while the human operator keeps exclusive control over which servers are exposed.
+
+---
+
+## 1. Product Definition
+
+ServerMind v2.0 is a local control plane with four surfaces:
+
+1. **Operator Console** — a light-theme Next.js dashboard for managing server profiles, exposing servers, monitoring connections, granting access, running workflows, and reading the audit trail.
+2. **Shared Backend** — a FastAPI service that owns SSH sessions, leases, persistence, audit, workflows, and real-time events.
+3. **Universal MCP Gateway** — one MCP server exposed over Streamable HTTP and wrapped by a stdio bridge, usable from OpenCode, Claude Code, Cursor, VS Code/Copilot, Codex, and other MCP clients.
+4. **Desktop Shell (future)** — an Electron wrapper that launches the FastAPI sidecar and displays the built console. The architecture and build layout are prepared for it from day one.
+
+### Non-negotiable product rules
+
+- Agents **cannot expose a server**. Only the operator can publish a profile to the agent board.
+- An agent can see which servers are available, request access, and claim an available server.
+- A claimed server is **leased exclusively** to one agent until released, expired, or revoked.
+- Many agents can connect to the MCP gateway at the same time; the gateway is stateless per request and authenticates every request.
+- One agent must never be able to execute on another agent's lease.
+- Everything is loopback-only by default.
+- No cloud dependency, no telemetry, no external service required.
+- The system must remain usable with 100 concurrent agent clients and many parallel SSH sessions, bounded by host resources rather than architecture.
+
+---
+
+## 2. What v1.0 Already Does (Feature Parity Baseline)
+
+The v2.0 implementation must preserve or intentionally replace every v1.0 capability:
+
+- Saved SSH server profiles (PPK v2/v3, OpenSSH keys, password, sudo password, passphrase).
+- Host-key pinning in a private known-hosts store.
+- Multiple concurrent SSH sessions with transport and application keep-alive.
+- Automatic reconnection with exponential backoff and jitter.
+- Exec mode, multi-line script mode, and persistent PTY shell mode.
+- Interactive web terminal over WebSocket.
+- SFTP uploads with pipelined transfer and progress reporting.
+- Local port forwarding / SSH tunnels.
+- Live server statistics (CPU, memory, disk, load, uptime, network, processes).
+- Audit log: persistent file, in-memory ring, live WebSocket stream, filtering, export.
+- Operator dashboard, server profile editor, terminal, statistics, audit, settings.
+- Workflows: visual node graph, variables, templates, execution history, terminal mirror, parallel execution.
+- Workflow node types: trigger, command, script, write file, upload file, local path upload, local build, set variable, delay, validation, note.
+- Application settings and configuration persistence.
+
+### Deliberate v1.0 defects to fix
+
+- Single-process assumptions and fragile shared runtime files.
+- A global “active session” model that breaks multi-agent use.
+- MCP tools that can expose servers directly.
+- No agent identity, no lease ownership, no isolation.
+- Global command queue that serializes unrelated servers.
+- No real access-control boundary between agents.
+- Mixed persistence between a JSON config and a Prisma cache in the UI.
+- UI state coupled to a single MCP session.
+- Prisma in the Node layer, which is hostile to Electron packaging.
+- Ad-hoc workflow execution living in a Next.js API route.
+- No universal MCP installation path.
+- Weak error taxonomy and inconsistent empty/loading states.
+
+---
+
+## 3. Architectural Decisions
+
+### 3.1 One authoritative backend
+
+FastAPI is the only stateful service. It owns:
+
+- SQLite persistence.
+- SSH connection runtime.
+- Server publication and leases.
+- Command execution and audit.
+- Workflows and executions.
+- Agent API keys.
+- WebSocket event distribution.
+- Static hosting of the production console.
+
+The Next.js application is a thin, fully client-rendered operator console. It does not own data or business logic.
+
+### 3.2 No Prisma, no database access from Node
+
+The v2.0 database is owned by Python through SQLAlchemy 2.x with SQLite in WAL mode. This removes the Prisma query-engine and generated-client problems that repeatedly break Electron packaging, and it guarantees one schema and one migration path. The frontend talks only to the FastAPI API.
+
+### 3.3 Stateless MCP over Streamable HTTP plus a thin stdio bridge
+
+- The canonical MCP endpoint is `/mcp` on the backend.
+- It uses Streamable HTTP with stateless request handling, so any number of agents can connect, reconnect, or run in parallel without server-side MCP session affinity.
+- Authentication is a per-agent bearer key on every request.
+- For clients that only support stdio, a lightweight stdio MCP server forwards the same tool calls to the backend over HTTP using the same key.
+- Tool definitions and semantics are identical across both transports.
+
+### 3.4 Publication is an operator action; leases are agent actions
+
+- **Profile** — stored SSH credentials and connection policy.
+- **Published server** — a live SSH connection the operator has deliberately made available to agents.
+- **Lease** — an exclusive, time-boxed claim by one agent on one published server.
+- A published server has at most one active lease.
+- Lease renewal is sliding and automatic on successful use.
+- Expiry is swept continuously and also checked on every operation.
+- The operator can revoke any lease, disconnect any published server, or disable an agent key immediately.
+
+### 3.5 Unify session handling
+
+A single SSH runtime manages every connection:
+
+- Operator-published sessions.
+- Operator workflow sessions.
+- Terminal-only sessions.
+
+Every connection has its own state machine, keep-alive engine, reconnect policy, command serialization, and optional PTY shell. No global queue, no global “current session”.
+
+### 3.6 Local-first security model
+
+- Bind to loopback only.
+- Operator token generated per process and published through a protected runtime file.
+- Agent keys stored as one-way hashes, shown once at creation.
+- Credentials encrypted at rest with a local key file.
+- Strict host-key verification with an application-owned trust store.
+- CORS allowlist and origin checks.
+- No secrets in logs; redaction filter applied.
+- All access decisions are explicit and auditable.
+
+### 3.7 Electron-compatible packaging
+
+- Backend is a Python package with a stable console entry point and can be frozen with PyInstaller in one-folder mode.
+- Frontend is a Next.js app that supports a static export for the desktop build, served by the FastAPI backend.
+- Desktop build uses query-parameter routes for dynamic screens, so static export needs no per-record pre-rendering.
+- Electron main process starts the backend sidecar, waits for health, then loads the backend-served console.
+- Runtime data path is configurable; Electron passes an app-specific data directory.
+- No Node native modules, no Prisma engine, no Python-in-ASAR problems.
+
+### 3.8 Event-driven UI
+
+The backend publishes every meaningful change over a single WebSocket event stream:
+
+- Log entries.
+- Connection state changes.
+- Published server changes.
+- Lease issued, renewed, expired, revoked.
+- Access requests.
+- Command lifecycle.
+- Workflow execution and node progress.
+- Upload progress.
+
+The UI uses live events plus targeted query invalidation; polling is only a fallback.
+
+---
+
+## 4. Repository Shape
+
+```
+servermind-v2.0/
+├── PLAN.md                     high-level plan (this file)
+├── README.md                   quick start and operator guide
+├── docs/                       architecture, MCP, security, desktop, API notes
+├── backend/                    FastAPI service, SSH runtime, MCP, workflows, tests
+├── frontend/                   Next.js operator console
+├── desktop/                    Electron shell and packaging configuration
+└── scripts/                    development, build, packaging, and release scripts
+```
+
+Package boundaries:
+
+- `backend/servermind` is the installable Python package and CLI.
+- `frontend` is a standalone Next.js project.
+- `desktop` is a standalone Electron project that consumes both build outputs.
+- `scripts` contains repeatable development and release entry points.
+
+---
+
+## 5. Backend Domain Model
+
+### 5.1 Entities
+
+| Entity | Purpose |
+|---|---|
+| ServerProfile | SSH target, credentials reference, keep-alive and reconnect policy |
+| PublishedServer | Operator-approved live connection offered to agents |
+| Agent | Named API credential with status and last-seen metadata |
+| Lease | Exclusive time-boxed agent claim on a published server |
+| AccessRequest | Agent request asking the operator to publish a profile |
+| AuditEvent | Durable, queryable record of every meaningful action |
+| Workflow | Saved node graph, variables, tags, metadata |
+| WorkflowExecution | One run, its target, status, node logs, error |
+| UploadArtifact | File stored by the operator for workflow use |
+| AppSetting | Persisted application configuration |
+| ServerMetricSample | Time series used by analytics and sparklines |
+| Tunnel | Active local port forward, its owner and endpoint |
+
+### 5.2 Key invariants
+
+- One active lease per published server, enforced in the database and in the service layer.
+- A lease belongs to exactly one agent and cannot be transferred.
+- Commands require a valid, unexpired lease owned by the caller, or an operator action.
+- A profile cannot be deleted while referenced by a live published server.
+- A published server cannot exist without a live or reconnecting connection.
+- Agent keys are never recoverable after creation.
+- Credentials are never returned by any API.
+- Every state transition is legal, logged, and evented.
+
+### 5.3 State machines
+
+**Connection:** DISCONNECTED → CONNECTING → CONNECTED → RECONNECTING → CONNECTED or FAULT; explicit disconnect returns to DISCONNECTED.
+
+**Published server:** OFFLINE → CONNECTING → AVAILABLE or FAULT; AVAILABLE can become LEASED; LEASED returns to AVAILABLE on release, expiry, or revoke.
+
+**Lease:** ACTIVE → RELEASED, EXPIRED, or REVOKED. Renewal extends expiry but does not change status.
+
+**Access request:** PENDING → APPROVED or REJECTED; approval may create a published server.
+
+**Workflow execution:** PENDING → RUNNING → SUCCEEDED, FAILED, or CANCELLED.
+
+---
+
+## 6. MCP Contract
+
+### 6.1 Agent-facing tools
+
+| Tool | Purpose |
+|---|---|
+| list_servers | List published servers, availability, aliases, and current lease ownership summary |
+| request_server_access | Ask the operator to publish a profile; creates an access request |
+| claim_server | Acquire an exclusive lease on an available published server |
+| renew_lease | Extend a lease explicitly |
+| release_lease | Release a lease early |
+| get_lease_status | Inspect own lease, TTL, and connection health |
+| list_my_leases | List all leases owned by the calling agent |
+| execute_command | Run one command on a leased server |
+| execute_script | Run a multi-line script on a leased server |
+| upload_file | Upload a local file to a leased server with progress metadata |
+| get_server_stats | Read live system statistics for a leased server |
+| send_terminal_input | Send input to the leased server's persistent shell |
+| read_logs | Read audit events visible to the calling agent |
+
+### 6.2 Agent-visible errors
+
+Errors are structured and actionable: invalid key, lease required, lease not owned, lease expired, server busy, server unavailable, command timeout, upload failure, access request rejected, rate limited.
+
+### 6.3 Universal installation
+
+The CLI generates ready-to-use configuration for:
+
+- OpenCode
+- Claude Code
+- Claude Desktop
+- Cursor
+- VS Code / GitHub Copilot
+- Codex-style clients
+- Generic stdio clients
+- Generic Streamable HTTP clients
+
+The operator console also provides a “Connect an Agent” page with copyable commands and configuration snippets.
+
+---
+
+## 7. Operator Console Design
+
+### 7.1 Visual direction
+
+Light theme only. Warm off-white canvas, white cards, deep teal and coral-orange accents, dark navy data visuals, generous spacing, crisp 1px borders, soft elevation, rounded cards, dense but calm data presentation. Sidebar with grouped navigation and an animated active indicator. The layout follows the supplied reference: fixed left rail, top utility bar, page title with status chips, KPI cards with mini visualizations, large analytical cards, quick-action cluster, and activity feeds.
+
+### 7.2 Primary screens
+
+1. **Overview** — live KPIs, availability, lease pressure, command throughput, recent activity, pending access requests, quick actions.
+2. **Servers** — profile CRUD, credential upload, connection policy, publish/unpublish, connection test, per-profile history.
+3. **Sessions** — every live connection, state, latency, keep-alive health, lease owner, terminal entry point, disconnect/reconnect.
+4. **Access** — pending agent access requests, approve-and-publish, reject, agent context.
+5. **Agents** — create/revoke keys, scopes, last seen, active leases, per-agent audit.
+6. **Terminal** — xterm.js terminal with session switcher, reconnect, copy, clear.
+7. **Workflows** — gallery, builder, run, history, parallel launch.
+8. **Analytics** — host metrics, command volume, lease utilization, error rate, sparklines.
+9. **Audit** — filterable live log with export and detail drawer.
+10. **MCP Setup** — transport choice, per-client snippets, health checks.
+11. **Settings** — ports, retention, security, data directory, backups.
+
+### 7.3 Motion and loading
+
+- Page-level fade/slide transitions.
+- Staggered card entrances.
+- Animated sidebar active pill.
+- Number count-up for KPIs.
+- Chart line draw and bar growth.
+- Hover lift on interactive cards.
+- Status pulse for connecting/reconnecting.
+- Custom skeletons per surface: KPI cards, server grid, session table, workflow gallery, terminal frame, audit rows, analytics charts.
+- Reduced-motion support.
+- No layout shift when data arrives.
+
+### 7.4 Accessibility
+
+- Keyboard-operable navigation and dialogs.
+- Visible focus rings.
+- Semantic headings and landmarks.
+- Color is never the only status signal.
+- Minimum contrast targets for body and muted text.
+- Screen-reader labels for icon-only controls.
+
+---
+
+## 8. Workflow Subsystem
+
+- Workflows are stored and executed by the backend, not by the UI server.
+- The UI is a React Flow canvas that edits JSON and calls the workflow API.
+- Execution is asynchronous, persisted, and streamed over WebSocket.
+- Node execution supports sequential topological order, branch-aware conditions, validation gates, cancellation, and per-node logs.
+- Upload nodes use the same SFTP pipelining and progress model as operator uploads.
+- Local build and local path upload run on the backend host (the operator machine).
+- Parallel runs: one workflow across many sessions, or many workflows across many sessions, with per-run isolation.
+- Execution history is durable across restarts.
+- Templates are seeded on first run and remain editable copies.
+
+---
+
+## 9. Security Plan
+
+### 9.1 Threat model
+
+Protect against other local users, malicious web pages targeting loopback, accidental cross-agent access, credential leakage in logs, and unapproved SSH exposure. Remote network attackers are out of scope because the service binds to loopback; if a user later opts into remote access, TLS and a reverse proxy become mandatory and are documented as unsupported defaults.
+
+### 9.2 Controls
+
+- Loopback bind and Host/Origin validation.
+- Operator bearer token, short-lived per process, runtime file restricted to the owner.
+- Agent keys with SHA-256 hashing, prefix lookup, revocation, optional expiry, and last-used tracking.
+- Per-request authorization on every agent and operator endpoint.
+- Lease ownership checked on every command, upload, terminal write, and stats call.
+- Credential encryption at rest with a local Fernet key.
+- Strict SSH host-key verification.
+- No agent access to profile secrets or SSH key paths.
+- Audit redaction for tokens, keys, passwords, and key material.
+- Rate limiting per agent key for MCP and command endpoints.
+- Request size limits on uploads and MCP bodies.
+- Path traversal protection for uploads and artifact storage.
+- CSP and security headers on the served console.
+- Dependency and secret scanning in the release checklist.
+
+---
+
+## 10. Reliability Plan
+
+- Per-connection command queues with bounded output and per-command timeouts.
+- Connection-level locking so unrelated servers never block each other.
+- Keep-alive plus reconnect with jitter; state changes are evented, never silent.
+- SQLite WAL, busy timeout, foreign keys, and transactional lease acquisition.
+- Idempotent schema migration at startup with backup before upgrade.
+- Graceful shutdown: stop accepting work, release shells, close SSH transports, flush audit, close DB.
+- Crash recovery: published servers and leases are persisted; on startup the backend reconciles orphaned state.
+- Bounded in-memory buffers and rotating file logs.
+- Health endpoint with subsystem checks.
+- Structured error taxonomy and stable API error codes.
+- No fire-and-forget operations that can lose audit records.
+
+---
+
+## 11. Performance Plan
+
+- Stateless MCP means agents do not hold server resources while idle.
+- One event stream per operator UI, not per agent.
+- Per-server command queues avoid global head-of-line blocking.
+- Thread offloading for all blocking SSH and filesystem work.
+- Connection pooling at the HTTP client and DB layers.
+- Indexed audit and metric tables for time-range queries.
+- Retention policies for audit, metrics, executions, and artifacts.
+- Streaming uploads and downloads where practical.
+- Frontend code splitting per route; heavy canvas and xterm loaded on demand.
+- Query caching and targeted invalidation; avoid full-page polling.
+- Virtualized long lists where volume justifies it.
+
+**Targets:** API reads under 100 ms locally at p95, command dispatch overhead under 50 ms excluding SSH, first paint under 1.5 s on a normal laptop, and stable operation with 100 connected agents and 20+ simultaneous SSH sessions.
+
+---
+
+## 12. Testing and Quality Gates
+
+- Unit tests: encryption, token hashing, lease invariants, state machines, schema migrations, workflow graph ordering and conditions.
+- Integration tests: FastAPI test client with a fake SSH runtime; lease race test with concurrent claims.
+- MCP tests: tool listing, auth rejection, claim/execute/release flow over the HTTP transport.
+- Frontend checks: TypeScript strict build, lint, production build, route smoke tests.
+- Manual acceptance: expose, claim, command, terminal, upload, workflow, revoke, disconnect, restart recovery.
+- Packaging check: backend frozen executable starts, serves the built console, MCP endpoint answers.
+- Definition of done for every feature: typed API, audit event, UI states, error path, and test coverage.
+
+---
+
+## 13. Delivery Phases
+
+### Phase 0 — Foundation and plan
+
+- Record this plan.
+- Establish repository layout, tooling, linting, environment files, and dev scripts.
+- Define shared types and error taxonomy.
+
+### Phase 1 — v1.0 parity core
+
+- Persistence layer and migrations.
+- Profile management and encrypted credentials.
+- SSH runtime with exec, script, shell, keepalive, reconnect, SFTP, tunnels.
+- Operator API and WebSocket events.
+- Audit logging.
+- Light-theme dashboard shell and the primary operator screens.
+- Direct parity features: profiles, sessions, terminal, stats, logs, settings.
+
+### Phase 2 — MCP 2.0 and multi-agent leasing
+
+- Agent keys and authentication.
+- Published servers and access requests.
+- Lease acquisition, renewal, expiry, revocation, and ownership checks.
+- Streamable HTTP MCP endpoint and stdio bridge.
+- Universal client configuration generator.
+- Agent console pages and live lease events.
+- Concurrency and isolation tests.
+
+### Phase 3 — Workflow subsystem
+
+- Workflow persistence, builder, templates.
+- Backend execution engine with all node types.
+- Execution history, live progress, cancellation.
+- Parallel execution.
+- Artifact uploads and local build integration.
+
+### Phase 4 — Analytics, polish, and hardening
+
+- Metrics sampling and analytics charts.
+- Custom skeletons and motion pass.
+- Accessibility pass.
+- Rate limiting, retention, backup and restore.
+- Security review and redaction audit.
+- Performance validation.
+
+### Phase 5 — Desktop readiness
+
+- Static frontend export.
+- Backend static hosting.
+- Electron main/preload, sidecar lifecycle, single-instance lock, crash recovery.
+- electron-builder configuration and PyInstaller build script.
+- Desktop smoke test.
+
+### Phase 6 — Release readiness
+
+- Documentation set: quick start, operator guide, MCP integration, security, desktop, troubleshooting.
+- Migration notes from v1.0.
+- Release checklist and versioning.
+
+---
+
+## 14. Risks and Mitigations
+
+| Risk | Mitigation |
+|---|---|
+| MCP SDK API changes across versions | Pin a tested SDK range, isolate MCP adapters, contract-test both transports |
+| SQLite write contention under many agents | WAL mode, short transactions, busy timeout, indexed writes, batched audit |
+| SSH library thread-safety limits | One connection per session, per-session command serialization, no shared channels |
+| Lease races | Database uniqueness plus transactional service logic plus concurrency test |
+| Agent keys leaking into configs | Hashed at rest, prefix display only, revoke instantly, redaction in logs |
+| Credential leakage | Encrypted at rest, never returned, redaction, no secret in events |
+| Electron + Python packaging | Sidecar architecture, one-folder PyInstaller build, no Prisma, explicit data directory |
+| Frontend static export limits | Query-parameter routes, client-only data fetching, no server-only features |
+| Long-running workflows blocking the API | Background executor, per-run task, cancellation token, progress events |
+| UI complexity | Shared design tokens, reusable primitives, skeleton variants, strict types |
+| Backward compatibility | v1.0 remains untouched as reference until v2.0 is accepted |
+
+---
+
+## 15. Acceptance Criteria
+
+The v2.0 baseline is accepted when:
+
+1. An operator can create a profile, publish it, and see it as available.
+2. A second agent key can be created and used from OpenCode and Claude Code without interfering with the first.
+3. An agent cannot publish a server, cannot claim a busy server, and cannot execute on another agent's lease.
+4. Two agents can work on two published servers simultaneously; 100 MCP clients can connect and list servers concurrently.
+5. Lease expiry and revocation cut off access immediately.
+6. Commands, scripts, terminal input, uploads, stats, and workflows behave as specified.
+7. Every action appears in the audit log with actor, target, outcome, and correlation ID.
+8. The console has no generic dark-theme remnants, no unstyled loading states, and no layout shift.
+9. The backend and frontend build cleanly, tests pass, and a restart preserves profiles, published intent, leases, workflows, and settings consistently.
+10. The desktop shell can launch the backend sidecar and the built console.
+
+---
+
+## 16. Explicit Non-Goals for v2.0
+
+- Multi-user cloud tenancy and remote internet exposure.
+- OAuth identity provider integration.
+- Mobile application.
+- Kubernetes orchestration.
+- Agent-to-agent messaging.
+- A plugin marketplace.
+- Replacing the operator's SSH server hardening.
+
+These are deferred, not rejected; the boundaries above are designed so they can be added without rewriting the core.

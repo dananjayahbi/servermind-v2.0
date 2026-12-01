@@ -1,0 +1,112 @@
+# Security
+
+ServerMind is designed for a single operator on a single machine. It protects the operator and agents from each other on that machine; it is not a public internet service.
+
+## Threat model
+
+In scope:
+
+- Other local users
+- Malicious websites attempting loopback requests or CSRF
+- One agent trying to use another agent's server
+- An agent trying to expose a server on its own
+- Credential leakage through APIs, logs, or events
+- Accidental SSH host-key changes
+- Untrusted local paths used for uploads
+
+Out of scope by default:
+
+- Remote network attackers
+- Multi-tenant cloud isolation
+- Compromised OS accounts
+- Malicious SSH servers beyond standard host-key verification
+
+## Controls
+
+### Network
+
+- Binds `127.0.0.1` only.
+- Validates the `Host` header and rejects non-loopback hosts.
+- Validates `Origin` on state-changing requests and WebSockets.
+- CORS is restricted to loopback origins and `app://servermind`.
+- The MCP endpoint and agent API require a bearer key on every request.
+
+### Operator authentication
+
+- A random operator token is generated per backend process.
+- It is written to `runtime.json` with owner-only permissions.
+- The console bootstraps the token through a loopback-only, origin-checked endpoint.
+- The token is held in memory/sessionStorage, not a long-lived cookie.
+
+### Agent authentication
+
+- Agent keys are `smk_` prefixed random values.
+- Only a SHA-256 hash and a 14-character display prefix are stored.
+- Keys are shown once at creation or rotation.
+- Revocation is immediate and also revokes the agent's active leases.
+- Optional expiry.
+- Per-key rate limiting (default 600 requests/minute).
+- Scopes are stored and enforced by tool availability.
+
+### Authorization
+
+- Only the operator can publish a server.
+- Agents can request access, but approval is manual.
+- Every command, upload, stats call, and terminal input requires a valid active lease.
+- Lease ownership is checked against the authenticated agent id.
+- Lease expiry is enforced on every operation and by a five-second sweeper.
+- The database enforces one active lease per published server with a partial unique index.
+
+### Secrets at rest
+
+- SSH passwords, sudo passwords, and key passphrases are encrypted with Fernet.
+- The Fernet key is stored in `secret.key` with owner-only permissions.
+- The API never returns secret values; it returns presence flags.
+- PPK/OpenSSH keys remain in the operator-controlled key directory or an external path.
+- Key material is held in memory only for the connection lifetime.
+
+### Secrets in logs
+
+- Audit payloads are recursively redacted for passwords, passphrases, tokens, key hashes, private-key blocks, and `smk_` keys.
+- Command previews are redacted and length-limited.
+- The runtime token is never logged.
+
+### Uploads
+
+- Artifact uploads are streamed to the data directory with a 2 GiB cap.
+- Agent local-path uploads are restricted to configured roots (home and temp by default) plus the ServerMind data directory.
+- Path traversal is prevented with basename sanitization and resolved-path checks.
+- Remote paths are validated for non-empty values.
+
+### SSH
+
+- Private known-hosts store.
+- Trust on first use; changed host keys are rejected.
+- Authentication supports PPK v2 (encrypted/unencrypted), PPK v3 unencrypted, OpenSSH/PEM keys, and passwords.
+- Host keys are SHA-256 fingerprinted in errors.
+- No agent or telemetry connections are made.
+
+## Operational recommendations
+
+- Run under a dedicated non-admin OS account if possible.
+- Keep `SERVERMIND_HOME` on an encrypted disk.
+- Use a distinct agent key per client; never share keys.
+- Rotate keys when a laptop or client is retired.
+- Review the **Access** queue before publishing.
+- Use the **Leases** page to revoke suspicious claims.
+- Keep SSH users least-privileged on remote hosts.
+- Do not expose port 47831 through a router, tunnel, or reverse proxy without adding TLS and an authentication layer. That configuration is unsupported by default.
+
+## Incident response
+
+1. Revoke the agent key in **Agents**.
+2. Revoke active leases in **Leases**.
+3. Unpublish the affected server.
+4. Rotate the agent key and, if needed, the SSH credentials on the target.
+5. Review **Audit log** filtered by agent id, lease id, or connection id.
+6. Export the audit log for retention.
+7. Restart the backend to rotate the operator token.
+
+## Reporting
+
+This is a personal local tool. If it is adapted for a team, add an authentication layer, TLS, per-user accounts, and a security review before exposing it beyond loopback.

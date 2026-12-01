@@ -1,0 +1,60 @@
+# ServerMind v2.0
+
+Local-first SSH control plane for AI agents, with an operator console, universal MCP gateway, exclusive server leases, workflows, audit, and an Electron-ready architecture.
+
+- Plan: [PLAN.md](PLAN.md)
+- Quick start: [docs/QUICKSTART.md](docs/QUICKSTART.md)
+- Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- API reference: [docs/API.md](docs/API.md)
+- MCP integration: [docs/MCP_INTEGRATION.md](docs/MCP_INTEGRATION.md)
+- Security: [docs/SECURITY.md](docs/SECURITY.md)
+- Desktop: [docs/ELECTRON.md](docs/ELECTRON.md)
+- Migration from v1.0: [docs/MIGRATION_V1.md](docs/MIGRATION_V1.md)
+- Troubleshooting: [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)
+
+## What it does
+
+- Store SSH server profiles and connect over PPK, OpenSSH key, or password.
+- Publish a server to the agent board. Agents can see it, but only you can expose it.
+- Agents claim an exclusive, time-boxed lease. One agent per server, enforced in the database.
+- Agents use the same MCP tools over Streamable HTTP or a stdio bridge.
+- Operate a live terminal, upload files, open tunnels, inspect host statistics, and run visual workflows.
+- Every action is auditable and streamed to the console in real time.
+
+## Development
+
+```powershell
+# Install
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -e ".[dev]"
+cd frontend
+npm install
+cd ..
+
+# Terminal 1 — backend
+$env:SERVERMIND_HOME="$PWD\.servermind-dev"
+.\.venv\Scripts\servermind.exe serve --port 47831
+
+# Terminal 2 — console
+cd frontend
+npm run dev
+```
+
+Start everything with `scripts/dev.ps1` on Windows, or run the two commands above in separate terminals.
+
+Backend: http://127.0.0.1:47831
+Frontend dev: http://localhost:47832
+
+For a production-style local run, build the static console and let the backend serve it:
+
+```powershell
+cd frontend
+npm run build:desktop
+cd ..
+.\.venv\Scripts\servermind.exe serve --port 47831
+```
+
+Then open http://127.0.0.1:47831.
+
+The console discovers the backend token from the local runtime file through a loopback-only bootstrap endpoint. No token needs to be pasted into the browser.
