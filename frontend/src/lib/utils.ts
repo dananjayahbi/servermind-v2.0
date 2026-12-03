@@ -91,8 +91,51 @@ export function truncate(value: string, length = 80): string {
   return value.length > length ? `${value.slice(0, length - 1)}…` : value;
 }
 
+export interface ValidationIssue {
+  /** Field name from the request body, or "" when the whole request is invalid. */
+  field: string;
+  /** Human-readable reason the API rejected the value. */
+  message: string;
+}
+
+function humanField(field: string): string {
+  const words = field.replace(/_/g, " ").trim();
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : "";
+}
+
+/**
+ * FastAPI/pydantic rejections arrive as `details.violations`, one entry per bad
+ * field. Surface them so forms can point at the exact input instead of showing
+ * a blanket "Request validation failed".
+ */
+export function validationIssues(error: unknown): ValidationIssue[] {
+  const details = (error as { details?: unknown } | null | undefined)?.details;
+  if (!details || typeof details !== "object") return [];
+  const violations = (details as { violations?: unknown }).violations;
+  if (!Array.isArray(violations)) return [];
+  const issues: ValidationIssue[] = [];
+  for (const violation of violations) {
+    if (!violation || typeof violation !== "object") continue;
+    const entry = violation as { loc?: unknown; msg?: unknown };
+    const loc = Array.isArray(entry.loc) ? entry.loc.map(String) : [];
+    const field = [...loc].reverse().find((part) => part !== "body" && part !== "query" && part !== "path") ?? "";
+    const message = typeof entry.msg === "string" ? entry.msg : "Invalid value";
+    issues.push({ field, message });
+  }
+  return issues;
+}
+
 export function errorMessage(error: unknown): string {
-  if (error instanceof Error) return error.message;
+  if (error instanceof Error) {
+    const issues = validationIssues(error);
+    if (issues.length) {
+      const [first] = issues;
+      const label = humanField(first.field);
+      const more = issues.length > 1 ? ` (+${issues.length - 1} more)` : "";
+      return `${error.message} — ${label ? `${label}: ` : ""}${first.message}${more}`;
+    }
+    return error.message;
+  }
   return String(error);
 }
 

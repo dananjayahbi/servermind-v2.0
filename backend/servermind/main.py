@@ -382,13 +382,22 @@ def create_app(config: RuntimeConfig | None = None) -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def validation_handler(_request: Request, exc: RequestValidationError):
+        violations = exc.errors()
+        message = "Request validation failed"
+        if violations:
+            first = violations[0]
+            field = ".".join(
+                str(part) for part in first.get("loc", ()) if part not in {"body", "query", "path"}
+            )
+            reason = first.get("msg") or "invalid value"
+            message = f"{message}: {field}: {reason}" if field else f"{message}: {reason}"
         return JSONResponse(
             status_code=422,
             content={
                 "error": {
                     "code": "VALIDATION_ERROR",
-                    "message": "Request validation failed",
-                    "details": {"violations": exc.errors()},
+                    "message": message,
+                    "details": {"violations": violations},
                 }
             },
         )

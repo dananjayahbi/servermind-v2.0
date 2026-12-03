@@ -51,7 +51,7 @@ import {
   useRunbooks,
 } from "@/lib/queries";
 import { apiDelete, apiPost, apiPut, apiUpload } from "@/lib/api";
-import { cn, errorMessage, relative } from "@/lib/utils";
+import { cn, errorMessage, relative, validationIssues } from "@/lib/utils";
 import type {
   DesiredState,
   DriftResult,
@@ -62,21 +62,21 @@ import type {
   ServerRunbook,
 } from "@/types";
 
-const EMPTY: ProfileInput = {
+const EMPTY: ServerFormState = {
   display_name: "",
   hostname: "",
-  port: 22,
+  port: "22",
   username: "",
   auth_method: "ppk",
   ppk_file_path: "",
   password: "",
   sudo_password: "",
   passphrase: "",
-  keepalive_transport_interval: 30,
-  keepalive_app_interval: 60,
-  connection_timeout: 30,
-  max_reconnect_attempts: null,
-  reconnect_base_delay: 5,
+  keepalive_transport_interval: "30",
+  keepalive_app_interval: "60",
+  connection_timeout: "30",
+  max_reconnect_attempts: "",
+  reconnect_base_delay: "5",
   notes: "",
   color: "teal",
   tags: [],
@@ -98,6 +98,94 @@ const colorChoices = [
   { value: "amber", className: "bg-amber" },
 ];
 
+type NumericKey =
+  | "port"
+  | "keepalive_transport_interval"
+  | "keepalive_app_interval"
+  | "connection_timeout"
+  | "reconnect_base_delay"
+  | "max_reconnect_attempts";
+
+/**
+ * Numeric inputs stay as strings while editing so that clearing a field is
+ * visible to the operator. Converting straight to Number() turned an empty box
+ * into 0, which the API then rejected with a generic "Request validation
+ * failed" message.
+ */
+type ServerFormState = Omit<ProfileInput, NumericKey> & Record<NumericKey, string>;
+
+const NUMERIC_FIELDS: {
+  key: NumericKey;
+  label: string;
+  min: number;
+  max?: number;
+  optional?: boolean;
+  unit?: string;
+}[] = [
+  { key: "port", label: "Port", min: 1, max: 65535 },
+  { key: "keepalive_transport_interval", label: "Transport keep-alive", min: 5, max: 3600, unit: "seconds" },
+  { key: "keepalive_app_interval", label: "Application heartbeat", min: 5, max: 3600, unit: "seconds" },
+  { key: "connection_timeout", label: "Connection timeout", min: 5, max: 120, unit: "seconds" },
+  { key: "reconnect_base_delay", label: "Reconnect base delay", min: 1, max: 120, unit: "seconds" },
+  { key: "max_reconnect_attempts", label: "Max reconnect attempts", min: 0, optional: true },
+];
+
+function validateProfile(form: ServerFormState): Record<string, string> {
+  const errors: Record<string, string> = {};
+  const name = form.display_name.trim();
+  if (!name) errors.display_name = "Give the server a name so you can recognise it later.";
+  else if (name.length > 80) errors.display_name = "Keep the name to 80 characters or fewer.";
+  const hostname = form.hostname.trim();
+  if (!hostname) errors.hostname = "Enter the hostname or IP address to connect to.";
+  else if (hostname.length > 255) errors.hostname = "Hostnames are limited to 255 characters.";
+  const username = form.username.trim();
+  if (!username) errors.username = "Enter the SSH username to sign in as.";
+  else if (username.length > 80) errors.username = "Keep the username to 80 characters or fewer.";
+  if (form.auth_method !== "password" && !form.ppk_file_path?.trim()) {
+    errors.ppk_file_path = "Choose or upload the private key file for key authentication.";
+  }
+  for (const field of NUMERIC_FIELDS) {
+    const raw = String(form[field.key] ?? "").trim();
+    if (!raw) {
+      if (!field.optional) errors[field.key] = `${field.label} is required.`;
+      continue;
+    }
+    if (!/^\d+$/.test(raw)) {
+      errors[field.key] = `${field.label} must be a whole number${field.unit ? ` in ${field.unit}` : ""}.`;
+      continue;
+    }
+    const value = Number(raw);
+    if (value < field.min || (field.max !== undefined && value > field.max)) {
+      const range = field.max !== undefined ? `between ${field.min} and ${field.max}` : `${field.min} or more`;
+      errors[field.key] = `${field.label} must be ${range}${field.unit ? ` ${field.unit}` : ""}.`;
+    }
+  }
+  return errors;
+}
+
+function numericValue(form: ServerFormState, key: NumericKey): number | null {
+  const raw = String(form[key] ?? "").trim();
+  return raw === "" ? null : Number(raw);
+}
+
+const FIELD_LABELS: Record<string, string> = {
+  display_name: "Display name",
+  hostname: "Hostname or IP",
+  port: "Port",
+  username: "Username",
+  ppk_file_path: "Private key file",
+  keepalive_transport_interval: "Transport keep-alive",
+  keepalive_app_interval: "Application heartbeat",
+  connection_timeout: "Connection timeout",
+  reconnect_base_delay: "Reconnect base delay",
+  max_reconnect_attempts: "Max reconnect attempts",
+  password: "Password",
+  sudo_password: "Sudo password",
+  notes: "Notes",
+  tags: "Tags",
+  credential_expires_at: "Credential expiry",
+};
+
 export default function ServersPage() {
   const client = useQueryClient();
   const profiles = useProfiles();
@@ -111,7 +199,8 @@ export default function ServersPage() {
   const [publishing, setPublishing] = useState<ServerProfile | null>(null);
   const [deleting, setDeleting] = useState<ServerProfile | null>(null);
   const [fleetProfile, setFleetProfile] = useState<ServerProfile | null>(null);
-  const [form, setForm] = useState<ProfileInput>(EMPTY);
+  const [form, setForm] = useState<ServerFormState>(EMPTY);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [preflightResult, setPreflightResult] = useState<PreflightResult | null>(null);
@@ -175,27 +264,32 @@ export default function ServersPage() {
     setForm(EMPTY);
     setCreating(true);
     setError(null);
+    setFieldErrors({});
   }
 
   function openEdit(profile: ServerProfile) {
     setEditing(profile);
     setCreating(false);
     setError(null);
+    setFieldErrors({});
     setForm({
       display_name: profile.display_name,
       hostname: profile.hostname,
-      port: profile.port,
+      port: String(profile.port),
       username: profile.username,
       auth_method: profile.auth_method,
       ppk_file_path: profile.ppk_file_path ?? "",
       password: "",
       sudo_password: "",
       passphrase: "",
-      keepalive_transport_interval: profile.keepalive_transport_interval,
-      keepalive_app_interval: profile.keepalive_app_interval,
-      connection_timeout: profile.connection_timeout,
-      max_reconnect_attempts: profile.max_reconnect_attempts,
-      reconnect_base_delay: profile.reconnect_base_delay,
+      keepalive_transport_interval: String(profile.keepalive_transport_interval),
+      keepalive_app_interval: String(profile.keepalive_app_interval),
+      connection_timeout: String(profile.connection_timeout),
+      max_reconnect_attempts:
+        profile.max_reconnect_attempts === null || profile.max_reconnect_attempts === undefined
+          ? ""
+          : String(profile.max_reconnect_attempts),
+      reconnect_base_delay: String(profile.reconnect_base_delay),
       notes: profile.notes ?? "",
       color: profile.color,
       tags: profile.tags,
@@ -213,6 +307,27 @@ export default function ServersPage() {
     setCreating(false);
     setEditing(null);
     setError(null);
+    setFieldErrors({});
+  }
+
+  function patch<K extends keyof ServerFormState>(key: K, value: ServerFormState[K]) {
+    setForm((current) => ({ ...current, [key]: value }));
+    setFieldErrors((current) => {
+      if (!current[key as string]) return current;
+      const next = { ...current };
+      delete next[key as string];
+      return next;
+    });
+  }
+
+  function focusFirstInvalid() {
+    window.requestAnimationFrame(() =>
+      window.requestAnimationFrame(() => {
+        const invalid = document.querySelector<HTMLElement>('[role="dialog"] [aria-invalid="true"]');
+        invalid?.scrollIntoView({ block: "center", behavior: "smooth" });
+        invalid?.focus({ preventScroll: true });
+      }),
+    );
   }
 
   function openFleet(profile: ServerProfile) {
@@ -225,20 +340,17 @@ export default function ServersPage() {
   const save = useMutation({
     mutationFn: async () => {
       const payload: Record<string, unknown> = {
-        display_name: form.display_name,
-        hostname: form.hostname,
-        port: Number(form.port),
-        username: form.username,
+        display_name: form.display_name.trim(),
+        hostname: form.hostname.trim(),
+        port: numericValue(form, "port"),
+        username: form.username.trim(),
         auth_method: form.auth_method,
-        ppk_file_path: form.ppk_file_path || null,
-        keepalive_transport_interval: Number(form.keepalive_transport_interval),
-        keepalive_app_interval: Number(form.keepalive_app_interval),
-        connection_timeout: Number(form.connection_timeout),
-        max_reconnect_attempts:
-          form.max_reconnect_attempts === null || form.max_reconnect_attempts === undefined
-            ? null
-            : Number(form.max_reconnect_attempts),
-        reconnect_base_delay: Number(form.reconnect_base_delay),
+        ppk_file_path: form.ppk_file_path?.trim() || null,
+        keepalive_transport_interval: numericValue(form, "keepalive_transport_interval"),
+        keepalive_app_interval: numericValue(form, "keepalive_app_interval"),
+        connection_timeout: numericValue(form, "connection_timeout"),
+        max_reconnect_attempts: numericValue(form, "max_reconnect_attempts"),
+        reconnect_base_delay: numericValue(form, "reconnect_base_delay"),
         notes: form.notes || null,
         color: form.color,
         tags: form.tags,
@@ -263,8 +375,32 @@ export default function ServersPage() {
       client.invalidateQueries({ queryKey: ["profiles"] });
       closeForm();
     },
-    onError: (err) => setError(errorMessage(err)),
+    onError: (err) => {
+      const issues = validationIssues(err);
+      setError(errorMessage(err));
+      if (issues.length) {
+        setFieldErrors((current) => {
+          const next = { ...current };
+          for (const issue of issues) if (issue.field) next[issue.field] = issue.message;
+          return next;
+        });
+        focusFirstInvalid();
+      }
+    },
   });
+
+  function submitProfile() {
+    const errors = validateProfile(form);
+    if (Object.keys(errors).length) {
+      setFieldErrors(errors);
+      setError(null);
+      focusFirstInvalid();
+      return;
+    }
+    setFieldErrors({});
+    setError(null);
+    save.mutate();
+  }
 
   const remove = useMutation({
     mutationFn: (profile: ServerProfile) => apiDelete(`/api/v1/profiles/${profile.id}`),
@@ -652,7 +788,7 @@ export default function ServersPage() {
             <Button variant="secondary" onClick={closeForm} disabled={save.isPending}>
               Cancel
             </Button>
-            <Button onClick={() => save.mutate()} loading={save.isPending}>
+            <Button onClick={submitProfile} loading={save.isPending}>
               <Check size={14} />
               {creating ? "Create profile" : "Save changes"}
             </Button>
@@ -660,38 +796,64 @@ export default function ServersPage() {
         }
       >
         <div className="space-y-5">
-          {error ? (
-            <div className="rounded-xl border border-danger/20 bg-danger/5 px-3 py-2 text-[12px] text-danger">{error}</div>
+          {error || Object.keys(fieldErrors).length ? (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 rounded-xl border border-danger/20 bg-danger/5 px-3 py-2.5 text-[12px] text-danger"
+            >
+              <ShieldAlert size={14} className="mt-0.5 shrink-0" />
+              <div className="min-w-0">
+                <p className="font-semibold">
+                  {error ?? "Some details need attention before this profile can be saved."}
+                </p>
+                {Object.keys(fieldErrors).length ? (
+                  <ul className="mt-1 space-y-0.5 text-[11.5px] font-medium">
+                    {Object.entries(fieldErrors).map(([key, message]) => (
+                      <li key={key}>
+                        {FIELD_LABELS[key] ?? key}: {message}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+            </div>
           ) : null}
 
           <section>
             <p className="mb-3 text-[10px] font-bold uppercase tracking-[0.16em] text-coral-600">Connection</p>
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Display name" required className="sm:col-span-2">
+              <Field label="Display name" required className="sm:col-span-2" error={fieldErrors.display_name}>
                 <Input
                   value={form.display_name}
-                  onChange={(event) => setForm((current) => ({ ...current, display_name: event.target.value }))}
+                  aria-invalid={Boolean(fieldErrors.display_name)}
+                  onChange={(event) => patch("display_name", event.target.value)}
                   placeholder="Production web server"
                 />
               </Field>
-              <Field label="Hostname or IP" required>
+              <Field label="Hostname or IP" required error={fieldErrors.hostname}>
                 <Input
                   value={form.hostname}
-                  onChange={(event) => setForm((current) => ({ ...current, hostname: event.target.value }))}
+                  aria-invalid={Boolean(fieldErrors.hostname)}
+                  onChange={(event) => patch("hostname", event.target.value)}
                   placeholder="192.168.1.10"
                 />
               </Field>
-              <Field label="Port" required>
+              <Field label="Port" required error={fieldErrors.port}>
                 <Input
                   type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={65535}
                   value={form.port}
-                  onChange={(event) => setForm((current) => ({ ...current, port: Number(event.target.value) }))}
+                  aria-invalid={Boolean(fieldErrors.port)}
+                  onChange={(event) => patch("port", event.target.value)}
                 />
               </Field>
-              <Field label="Username" required>
+              <Field label="Username" required error={fieldErrors.username}>
                 <Input
                   value={form.username}
-                  onChange={(event) => setForm((current) => ({ ...current, username: event.target.value }))}
+                  aria-invalid={Boolean(fieldErrors.username)}
+                  onChange={(event) => patch("username", event.target.value)}
                   placeholder="deploy"
                 />
               </Field>
@@ -700,7 +862,7 @@ export default function ServersPage() {
                   {colorChoices.map((choice) => (
                     <button
                       key={choice.value}
-                      onClick={() => setForm((current) => ({ ...current, color: choice.value }))}
+                      onClick={() => patch("color", choice.value)}
                       className={cn(
                         "h-5 w-5 rounded-full transition-transform",
                         choice.className,
@@ -721,7 +883,7 @@ export default function ServersPage() {
                 <Select
                   value={form.auth_method}
                   onChange={(event) =>
-                    setForm((current) => ({ ...current, auth_method: event.target.value as "ppk" | "password" | "certificate" }))
+                    patch("auth_method", event.target.value as "ppk" | "password" | "certificate")
                   }
                 >
                   <option value="ppk">Private key (PPK / OpenSSH)</option>
@@ -733,16 +895,17 @@ export default function ServersPage() {
                 <Input
                   type="password"
                   value={form.passphrase ?? ""}
-                  onChange={(event) => setForm((current) => ({ ...current, passphrase: event.target.value }))}
+                  onChange={(event) => patch("passphrase", event.target.value)}
                   placeholder={editing?.has_passphrase ? "•••••••• (leave blank to keep)" : "Optional"}
                 />
               </Field>
               {form.auth_method === "ppk" || form.auth_method === "certificate" ? (
-                <Field label="Private key file" required className="sm:col-span-2">
+                <Field label="Private key file" required className="sm:col-span-2" error={fieldErrors.ppk_file_path}>
                   <div className="flex gap-2">
                     <Input
                       value={form.ppk_file_path ?? ""}
-                      onChange={(event) => setForm((current) => ({ ...current, ppk_file_path: event.target.value }))}
+                      aria-invalid={Boolean(fieldErrors.ppk_file_path)}
+                      onChange={(event) => patch("ppk_file_path", event.target.value)}
                       placeholder="C:\Users\you\.ssh\server.ppk"
                       className="font-mono text-[11px]"
                     />
@@ -772,7 +935,7 @@ export default function ServersPage() {
                     <Input
                       type="password"
                       value={form.password ?? ""}
-                      onChange={(event) => setForm((current) => ({ ...current, password: event.target.value }))}
+                      onChange={(event) => patch("password", event.target.value)}
                       placeholder={editing?.has_password ? "•••••••• (leave blank to keep)" : "SSH password"}
                     />
                   </Field>
@@ -780,7 +943,7 @@ export default function ServersPage() {
                     <Input
                       type="password"
                       value={form.sudo_password ?? ""}
-                      onChange={(event) => setForm((current) => ({ ...current, sudo_password: event.target.value }))}
+                      onChange={(event) => patch("sudo_password", event.target.value)}
                       placeholder={editing?.has_sudo_password ? "•••••••• (leave blank to keep)" : "For sudo commands"}
                     />
                   </Field>
@@ -792,65 +955,75 @@ export default function ServersPage() {
           <section>
             <p className="mb-3 text-[10px] font-bold uppercase tracking-[0.16em] text-coral-600">Advanced</p>
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Transport keep-alive (s)">
+              <Field label="Transport keep-alive (s)" error={fieldErrors.keepalive_transport_interval}>
                 <Input
                   type="number"
+                  inputMode="numeric"
+                  min={5}
+                  max={3600}
                   value={form.keepalive_transport_interval}
-                  onChange={(event) =>
-                    setForm((current) => ({ ...current, keepalive_transport_interval: Number(event.target.value) }))
-                  }
+                  aria-invalid={Boolean(fieldErrors.keepalive_transport_interval)}
+                  onChange={(event) => patch("keepalive_transport_interval", event.target.value)}
                 />
               </Field>
-              <Field label="Application heartbeat (s)">
+              <Field label="Application heartbeat (s)" error={fieldErrors.keepalive_app_interval}>
                 <Input
                   type="number"
+                  inputMode="numeric"
+                  min={5}
+                  max={3600}
                   value={form.keepalive_app_interval}
-                  onChange={(event) =>
-                    setForm((current) => ({ ...current, keepalive_app_interval: Number(event.target.value) }))
-                  }
+                  aria-invalid={Boolean(fieldErrors.keepalive_app_interval)}
+                  onChange={(event) => patch("keepalive_app_interval", event.target.value)}
                 />
               </Field>
-              <Field label="Connection timeout (s)">
+              <Field label="Connection timeout (s)" error={fieldErrors.connection_timeout}>
                 <Input
                   type="number"
+                  inputMode="numeric"
+                  min={5}
+                  max={120}
                   value={form.connection_timeout}
-                  onChange={(event) =>
-                    setForm((current) => ({ ...current, connection_timeout: Number(event.target.value) }))
-                  }
+                  aria-invalid={Boolean(fieldErrors.connection_timeout)}
+                  onChange={(event) => patch("connection_timeout", event.target.value)}
                 />
               </Field>
-              <Field label="Reconnect base delay (s)">
+              <Field label="Reconnect base delay (s)" error={fieldErrors.reconnect_base_delay}>
                 <Input
                   type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={120}
                   value={form.reconnect_base_delay}
-                  onChange={(event) =>
-                    setForm((current) => ({ ...current, reconnect_base_delay: Number(event.target.value) }))
-                  }
+                  aria-invalid={Boolean(fieldErrors.reconnect_base_delay)}
+                  onChange={(event) => patch("reconnect_base_delay", event.target.value)}
                 />
               </Field>
-              <Field label="Max reconnect attempts" hint="blank = unlimited">
+              <Field
+                label="Max reconnect attempts"
+                hint="blank = unlimited"
+                error={fieldErrors.max_reconnect_attempts}
+              >
                 <Input
                   type="number"
-                  value={form.max_reconnect_attempts ?? ""}
-                  onChange={(event) =>
-                    setForm((current) => ({
-                      ...current,
-                      max_reconnect_attempts: event.target.value === "" ? null : Number(event.target.value),
-                    }))
-                  }
+                  inputMode="numeric"
+                  min={0}
+                  value={form.max_reconnect_attempts}
+                  aria-invalid={Boolean(fieldErrors.max_reconnect_attempts)}
+                  onChange={(event) => patch("max_reconnect_attempts", event.target.value)}
                 />
               </Field>
               <Field label="Tags" hint="comma separated">
                 <Input
                   value={(form.tags ?? []).join(", ")}
                   onChange={(event) =>
-                    setForm((current) => ({
-                      ...current,
-                      tags: event.target.value
+                    patch(
+                      "tags",
+                      event.target.value
                         .split(",")
                         .map((tag) => tag.trim())
                         .filter(Boolean),
-                    }))
+                    )
                   }
                   placeholder="production, web"
                 />
@@ -858,9 +1031,7 @@ export default function ServersPage() {
               <Field label="Lease class" hint="prod, staging, lab">
                 <Select
                   value={form.server_class ?? "unclassified"}
-                  onChange={(event) =>
-                    setForm((current) => ({ ...current, server_class: event.target.value }))
-                  }
+                  onChange={(event) => patch("server_class", event.target.value)}
                 >
                   <option value="unclassified">Unclassified</option>
                   <option value="prod">Production</option>
@@ -872,9 +1043,7 @@ export default function ServersPage() {
               <Field label="Environment" hint="policy guard label">
                 <Select
                   value={form.environment ?? "dev"}
-                  onChange={(event) =>
-                    setForm((current) => ({ ...current, environment: event.target.value }))
-                  }
+                  onChange={(event) => patch("environment", event.target.value)}
                 >
                   <option value="dev">Development</option>
                   <option value="staging">Staging</option>
@@ -885,9 +1054,7 @@ export default function ServersPage() {
               <Field label="Bastion / jump host">
                 <Select
                   value={form.bastion_profile_id ?? ""}
-                  onChange={(event) =>
-                    setForm((current) => ({ ...current, bastion_profile_id: event.target.value || null }))
-                  }
+                  onChange={(event) => patch("bastion_profile_id", event.target.value || null)}
                 >
                   <option value="">Direct connection</option>
                   {(profiles.data ?? [])
@@ -901,17 +1068,13 @@ export default function ServersPage() {
                 <Input
                   type="date"
                   value={(form.credential_expires_at ?? "").slice(0, 10)}
-                  onChange={(event) =>
-                    setForm((current) => ({ ...current, credential_expires_at: event.target.value || null }))
-                  }
+                  onChange={(event) => patch("credential_expires_at", event.target.value || null)}
                 />
               </Field>
               <Field label="Agent forwarding">
                 <Select
                   value={form.agent_forwarding ?? "disabled"}
-                  onChange={(event) =>
-                    setForm((current) => ({ ...current, agent_forwarding: event.target.value }))
-                  }
+                  onChange={(event) => patch("agent_forwarding", event.target.value)}
                 >
                   <option value="disabled">Disabled</option>
                   <option value="enabled">Enabled</option>
@@ -920,24 +1083,20 @@ export default function ServersPage() {
               <Field label="Certificate path" hint="OpenSSH user certificate">
                 <Input
                   value={form.certificate_path ?? ""}
-                  onChange={(event) =>
-                    setForm((current) => ({ ...current, certificate_path: event.target.value || null }))
-                  }
+                  onChange={(event) => patch("certificate_path", event.target.value || null)}
                 />
               </Field>
               <Field label="Certificate expires">
                 <Input
                   type="date"
                   value={(form.certificate_expires_at ?? "").slice(0, 10)}
-                  onChange={(event) =>
-                    setForm((current) => ({ ...current, certificate_expires_at: event.target.value || null }))
-                  }
+                  onChange={(event) => patch("certificate_expires_at", event.target.value || null)}
                 />
               </Field>
               <Field label="Notes" className="sm:col-span-2">
                 <Textarea
                   value={form.notes ?? ""}
-                  onChange={(event) => setForm((current) => ({ ...current, notes: event.target.value }))}
+                  onChange={(event) => patch("notes", event.target.value)}
                   rows={2}
                   placeholder="Maintenance windows, ownership, safety notes…"
                 />

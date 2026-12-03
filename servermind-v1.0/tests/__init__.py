@@ -1,1 +1,0 @@
-"""ServerMind MCP test suite."""
